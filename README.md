@@ -39,6 +39,8 @@ Note: Root path `/` is not a product page for the API. Use `/health` for livenes
 - Blueprint included: `render.yaml`
 - Required CORS setting (must include protocol):
   - `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>`
+- Optional hardening (if host working directory is not repo root):
+  - `TREASURY_SENTINEL_ROOT=/opt/render/project/src`
 - Recommended operational setting:
   - `NOTIFICATION_COOLDOWN_SECONDS=300`
 
