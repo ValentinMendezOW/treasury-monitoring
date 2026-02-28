@@ -7,7 +7,7 @@ from typing import Any
 import httpx
 
 from src.ingestion.base import DataSource
-from src.utils import stable_noise
+from src.utils import live_wave_noise, stable_noise
 
 
 class FredSource(DataSource):
@@ -44,8 +44,11 @@ class FredSource(DataSource):
         try:
             fetched = await self._latest_fred_value(series)
             if fetched is not None:
-                return fetched
+                return fetched + live_wave_noise(f"fred_live:{series}", scale=0.015)
         except Exception:
             pass
         base = 5.0 if series == "SOFR" else 3.5
-        return base + stable_noise(f"fred:{series}", scale=0.2)
+        return base + stable_noise(f"fred:{series}", scale=0.2) + live_wave_noise(
+            f"fred_fallback_live:{series}",
+            scale=0.02,
+        )

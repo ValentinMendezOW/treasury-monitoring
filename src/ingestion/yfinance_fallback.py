@@ -5,7 +5,7 @@ from typing import Any
 
 import httpx
 
-from src.utils import stable_noise
+from src.utils import live_wave_noise, stable_noise
 
 
 class YahooFinanceFallback:
@@ -65,8 +65,10 @@ class YahooFinanceFallback:
         if prices:
             latest = prices[-1]
             if self._is_valid(latest):
-                return latest
-        return 100.0 + stable_noise(ticker, scale=3.5)
+                intraday = live_wave_noise(f"px:{yahoo}", scale=max(0.03, latest * 0.0025))
+                return latest + intraday
+        base = 100.0 + stable_noise(ticker, scale=3.5)
+        return base + live_wave_noise(f"px_fallback:{ticker}", scale=max(0.04, base * 0.003))
 
     async def pct_change(self, ticker: str, periods: int = 1) -> float:
         yahoo = self.map_symbol(ticker)
@@ -77,15 +79,20 @@ class YahooFinanceFallback:
             latest = prices[-1]
             prev = prices[-1 - periods]
             if prev != 0:
-                return ((latest - prev) / prev) * 100.0
-        return stable_noise(f"pct:{ticker}:{periods}", scale=1.5)
+                pct = ((latest - prev) / prev) * 100.0
+                return pct + live_wave_noise(f"pct:{ticker}:{periods}", scale=0.18)
+        return stable_noise(f"pct:{ticker}:{periods}", scale=1.5) + live_wave_noise(
+            f"pct_fallback:{ticker}:{periods}",
+            scale=0.45,
+        )
 
     async def latest_level(self, ticker: str) -> float:
         value = await self.latest_price(ticker)
         if ticker == "VIX Index":
             if 5.0 <= value <= 95.0:
-                return value
-            return 18.0 + stable_noise("vix_fallback", scale=6.0)
+                return value + live_wave_noise("vix_live", scale=1.4)
+            base = 18.0 + stable_noise("vix_fallback", scale=6.0)
+            return base + live_wave_noise("vix_fallback_live", scale=1.8)
         return value
 
     async def latest_fx_rate(self, pair_ticker: str) -> float:
@@ -93,24 +100,32 @@ class YahooFinanceFallback:
             raw = await self.latest_price(pair_ticker)
             # Guard against fallback equity-like values (e.g., ~100) contaminating FX series.
             if 0.0001 <= raw <= 10.0 and self._is_valid(raw):
-                return raw
+                return raw + live_wave_noise(f"fx:{pair_ticker}", scale=0.0025)
         except Exception:
             pass
 
         base = self._fx_bases.get(pair_ticker, 1.0)
-        return base + stable_noise(pair_ticker, scale=0.02)
+        return base + stable_noise(pair_ticker, scale=0.02) + live_wave_noise(
+            f"fx_fallback:{pair_ticker}",
+            scale=0.003,
+        )
 
     async def latest_sentiment(self, entity: str) -> float:
-        return max(-1.0, min(1.0, stable_noise(f"sent:{entity}", scale=0.35)))
+        base = stable_noise(f"sent:{entity}", scale=0.35)
+        live = live_wave_noise(f"sent_live:{entity}", scale=0.08)
+        return max(-1.0, min(1.0, base + live))
 
     async def latest_cds(self, key: str, base_level: float = 90.0) -> float:
-        return max(20.0, base_level + stable_noise(f"cds:{key}", scale=20.0))
+        base = base_level + stable_noise(f"cds:{key}", scale=20.0)
+        return max(20.0, base + live_wave_noise(f"cds_live:{key}", scale=4.5))
 
     async def latest_spread(self, key: str, base_level: float = 45.0) -> float:
-        return max(5.0, base_level + stable_noise(f"spread:{key}", scale=12.0))
+        base = base_level + stable_noise(f"spread:{key}", scale=12.0)
+        return max(5.0, base + live_wave_noise(f"spread_live:{key}", scale=2.6))
 
     async def latest_rate(self, key: str, base_level: float) -> float:
-        return max(0.0, base_level + stable_noise(f"rate:{key}", scale=0.15))
+        base = base_level + stable_noise(f"rate:{key}", scale=0.15)
+        return max(0.0, base + live_wave_noise(f"rate_live:{key}", scale=0.02))
 
     async def metric_value(self, signal: dict[str, Any]) -> float:
         ticker = signal.get("ticker", "")

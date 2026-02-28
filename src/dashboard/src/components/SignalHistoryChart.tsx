@@ -29,11 +29,14 @@ type Props = {
 
 export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }: Props) {
   const data = points.map((point) => ({
-    t: new Date(point.timestamp_utc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    t: new Date(point.timestamp_utc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
     value: point.value,
     change: point.change,
     severity: levelScore[point.level] ?? 0,
   }));
+  const maxAbsChange = points.length ? Math.max(...points.map((point) => Math.abs(point.change))) : 0;
+  const changeAxisExtent = Math.max(maxAbsChange * 1.2, 0.02);
+
   const rankedSignals = [...signals]
     .sort((a, b) => {
       const bySeverity = (levelScore[b.level] ?? 0) - (levelScore[a.level] ?? 0);
@@ -101,13 +104,14 @@ export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="4 6" stroke="#d7dce7" />
-          <XAxis dataKey="t" tick={{ fontSize: 12 }} />
+          <XAxis dataKey="t" tick={{ fontSize: 12 }} minTickGap={28} />
           <YAxis yAxisId="left" tick={{ fontSize: 12 }} />
+          <YAxis yAxisId="change" hide domain={[-changeAxisExtent, changeAxisExtent]} />
           <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12 }} domain={[0, 4]} />
           <Tooltip />
           <Legend />
           <Area yAxisId="left" type="monotone" dataKey="value" stroke="#1d4ed8" fill="url(#historyArea)" />
-          <Line yAxisId="left" type="monotone" dataKey="change" stroke="#0f766e" dot={false} strokeWidth={2} />
+          <Line yAxisId="change" type="monotone" dataKey="change" stroke="#0f766e" dot={false} strokeWidth={2} />
           <Line yAxisId="right" type="stepAfter" dataKey="severity" stroke="#be123c" dot={false} strokeWidth={2} />
         </LineChart>
       </ResponsiveContainer>

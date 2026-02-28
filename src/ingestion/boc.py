@@ -5,7 +5,7 @@ from typing import Any
 import httpx
 
 from src.ingestion.base import DataSource
-from src.utils import stable_noise
+from src.utils import live_wave_noise, stable_noise
 
 
 class BocSource(DataSource):
@@ -36,7 +36,10 @@ class BocSource(DataSource):
         try:
             value = await self._latest_overnight()
             if value is not None:
-                return value
+                return value + live_wave_noise("boc_overnight_live", scale=0.012)
         except Exception:
             pass
-        return 5.0 + stable_noise("boc_overnight", scale=0.12)
+        return 5.0 + stable_noise("boc_overnight", scale=0.12) + live_wave_noise(
+            "boc_overnight_fallback_live",
+            scale=0.014,
+        )
