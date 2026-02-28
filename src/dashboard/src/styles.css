@@ -450,8 +450,45 @@ strong {
 .hotspot-list li {
   display: flex;
   justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.hotspot-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.hotspot-main strong {
+  display: block;
+  font-size: 1.05rem;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.hotspot-main small {
+  margin-top: 4px;
+}
+
+.hotspot-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
   gap: 8px;
-  align-items: center;
+  min-width: 118px;
+  flex-shrink: 0;
+}
+
+.hotspot-side .pill {
+  min-width: 96px;
+  text-align: center;
+}
+
+.hotspot-change {
+  font-size: 0.88rem;
+  line-height: 1;
 }
 
 .group-list small,
@@ -509,6 +546,12 @@ strong {
 .history-revamp {
   display: grid;
   gap: 12px;
+}
+
+.history-selected {
+  margin: -2px 0 2px;
+  color: var(--ink-soft);
+  font-size: 0.82rem;
 }
 
 .history-stats {
@@ -571,10 +614,13 @@ strong {
 .signal-chip .chip-title {
   font-weight: 700;
   font-size: 0.79rem;
-  line-height: 1.2;
-  white-space: nowrap;
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .signal-chip .chip-id {
@@ -953,6 +999,10 @@ strong {
 
   .signal-rail {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .hotspot-side {
+    min-width: 102px;
   }
 
   .replay-controls {

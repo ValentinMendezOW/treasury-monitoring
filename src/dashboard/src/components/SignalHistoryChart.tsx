@@ -28,6 +28,7 @@ type Props = {
 };
 
 export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }: Props) {
+  const selectedSignal = signals.find((signal) => signal.signal_id === signalId) ?? null;
   const data = points.map((point) => ({
     t: new Date(point.timestamp_utc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
     value: point.value,
@@ -56,8 +57,11 @@ export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }
     <section className="panel chart-panel history-revamp">
       <div className="section-head">
         <h2>Signal History</h2>
-        <span>{signalId || "Select a signal from matrix/hotspots/groups"}</span>
+        <span>Historical trend and trigger behavior</span>
       </div>
+      <p className="history-selected">
+        {selectedSignal ? `${selectedSignal.name} (${selectedSignal.signal_id})` : "Select a signal from matrix/hotspots/groups"}
+      </p>
 
       <div className="history-stats">
         <article>

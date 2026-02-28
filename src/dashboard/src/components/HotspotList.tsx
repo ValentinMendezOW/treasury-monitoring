@@ -22,13 +22,13 @@ export function HotspotList({ hotspots, selectedSignalId, onSelectSignal }: Prop
               onClick={() => onSelectSignal(signal.signal_id)}
               className={selectedSignalId === signal.signal_id ? "active" : ""}
             >
-              <div>
+              <div className="hotspot-main">
                 <strong>{signal.signal_id}</strong>
                 <small>{signal.name}</small>
               </div>
-              <div>
+              <div className="hotspot-side">
                 <span className={`pill pill-${signal.level}`}>{signal.level.toUpperCase()}</span>
-                <small>{signal.change >= 0 ? "+" : ""}{signal.change.toFixed(2)}</small>
+                <small className="hotspot-change">{signal.change >= 0 ? "+" : ""}{signal.change.toFixed(2)}</small>
               </div>
             </li>
           ))
