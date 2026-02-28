@@ -113,6 +113,20 @@ python scripts/vibe_code_stock.py
 docker compose up --build
 ```
 
+## Backend Deploy (Render Blueprint)
+
+`render.yaml` is included in the repo for FastAPI backend deployment.
+
+One-click blueprint link:
+
+- `https://render.com/deploy?repo=https://github.com/ValentinMendezOW/treasury-monitoring`
+
+After Render deploys, copy your backend URL (for example `https://treasury-monitoring-api.onrender.com`) and set this in Vercel:
+
+- `VITE_API_BASE_URL=https://<your-render-backend>`
+
+Then update Render `CORS_ALLOW_ORIGINS` with your Vercel domain and redeploy/restart the service.
+
 ## Vercel Frontend Deployment
 
 A root `vercel.json` is included so Vercel can build from this repository.

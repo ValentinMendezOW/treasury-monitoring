@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: treasury-monitoring-api
+    runtime: python
+    rootDir: .
+    buildCommand: pip install -e .
+    startCommand: uvicorn src.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.6
+      - key: ENVIRONMENT
+        value: production
+      - key: LOG_LEVEL
+        value: INFO
+      - key: CORS_ALLOW_ORIGINS
+        value: https://your-vercel-project.vercel.app
+      - key: NOTIFICATION_COOLDOWN_SECONDS
+        value: 300
+      - key: POLLING_INTERVAL_SECONDS
+        value: 900
