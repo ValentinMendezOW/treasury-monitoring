@@ -1,0 +1,32 @@
+cibc_identity:
+  bloomberg_ticker: "CM CN Equity"
+  bloomberg_ticker_nyse: "CM US Equity"
+  primary_currency: "CAD"
+  secondary_currencies: ["USD", "EUR", "GBP", "JPY"]
+  cds_entity: "Canadian Imperial Bank of Commerce"
+
+  closest_competitors:
+    - ticker: "RY CN Equity"
+      name: "Royal Bank of Canada"
+    - ticker: "TD CN Equity"
+      name: "Toronto-Dominion Bank"
+    - ticker: "BNS CN Equity"
+      name: "Bank of Nova Scotia"
+    - ticker: "BMO CN Equity"
+      name: "Bank of Montreal"
+    - ticker: "NA CN Equity"
+      name: "National Bank of Canada"
+
+  key_fx_pairs:
+    - "USDCAD"
+    - "EURCAD"
+    - "GBPCAD"
+    - "JPYCAD"
+
+  debt_instruments:
+    - "CIBC 3Y Senior Unsecured"
+    - "CIBC 5Y Senior Unsecured"
+
+  regulators:
+    primary: "OSFI"
+    secondary: ["Bank of Canada", "CDIC"]

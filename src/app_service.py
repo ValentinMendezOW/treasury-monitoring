@@ -1,0 +1,402 @@
+from __future__ import annotations
+
+import os
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from src.config_loader import ConfigLoader
+from src.escalation.audit import AuditLogger
+from src.escalation.router import EscalationRouter
+from src.ingestion.factory import build_sources
+from src.interpretation.agent import InterpretationAgent
+from src.models import CycleResult, InterpretationResult, SignalSnapshot
+from src.signals.processor import SignalProcessor
+from src.signals.registry import SignalRegistry
+from src.signals.state import SignalStateMachine
+from src.signals.timeseries import TimeSeriesStore
+from src.thresholds.escalation_level import EscalationEngine
+from src.thresholds.evaluator import ThresholdEvaluator
+from src.utils import utc_now_iso
+
+
+LEVEL_WEIGHT = {
+    "green": 0,
+    "yellow": 1,
+    "orange": 2,
+    "red": 3,
+    "black": 4,
+}
+
+
+SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
+    "idiosyncratic_credit_shock": {
+        "name": "Idiosyncratic Credit Shock",
+        "description": "CIBC credit profile deteriorates relative to peers with sentiment stress.",
+        "expected_level": "level_3_CRISIS",
+        "overrides": {
+            "CIBC_CDS_5Y": 330.0,
+            "CIBC_STOCK_DAILY": -9.0,
+            "CIBC_SECONDARY_SPREAD_3Y": 95.0,
+            "CIBC_SECONDARY_SPREAD_5Y": 120.0,
+            "FACTIVA_SENTIMENT_CIBC": -0.78,
+        },
+    },
+    "market_volatility_spike": {
+        "name": "Global Volatility Spike",
+        "description": "Cross-asset volatility, rates, and FX move sharply in a short window.",
+        "expected_level": "level_2_HEIGHTENED",
+        "overrides": {
+            "EQUITY_VOL_VIX": 46.0,
+            "USDCAD_FX": 1.46,
+            "EURCAD_FX": 1.59,
+            "SOFR_RATE": 6.3,
+            "BOE_SONIA": 5.4,
+            "BOC_OVERNIGHT": 5.7,
+        },
+    },
+    "em_contagion_wave": {
+        "name": "EM Contagion Wave",
+        "description": "Negative sovereign sentiment propagates into funding and credit channels.",
+        "expected_level": "level_2_HEIGHTENED",
+        "overrides": {
+            "FACTIVA_SENTIMENT_COUNTRY": -0.82,
+            "FACTIVA_SENTIMENT_CIBC": -0.55,
+            "CIBC_CDS_5Y": 240.0,
+            "USDCAD_FX": 1.43,
+            "EQUITY_VOL_VIX": 37.5,
+        },
+    },
+    "funding_market_freeze": {
+        "name": "Funding Market Freeze",
+        "description": "Rates and spreads gap wider, forcing contingency funding posture.",
+        "expected_level": "level_3_CRISIS",
+        "overrides": {
+            "SOFR_RATE": 6.8,
+            "BOE_SONIA": 5.9,
+            "BOC_OVERNIGHT": 6.0,
+            "CIBC_SECONDARY_SPREAD_5Y": 145.0,
+            "CIBC_CDS_5Y": 365.0,
+            "EQUITY_VOL_VIX": 56.0,
+        },
+    },
+}
+
+
+class TreasurySentinelService:
+    def __init__(self, root: str | Path) -> None:
+        self.root = Path(root)
+        self.config = ConfigLoader(self.root)
+        self.registry = SignalRegistry(self.root / "config" / "signals.yaml")
+        self.signals = self.registry.load()
+
+        threshold_cfg = self.config.thresholds()
+        level_order = threshold_cfg.get("levels", {}).get("order", ["black", "red", "orange", "yellow", "green"])
+
+        self.store = TimeSeriesStore(self.root / "data" / "signal_timeseries.jsonl")
+        self.state = SignalStateMachine()
+        self.evaluator = ThresholdEvaluator(level_order=level_order)
+        self.processor = SignalProcessor(
+            signals=self.signals,
+            data_sources=build_sources(),
+            store=self.store,
+            evaluator=self.evaluator,
+            state_machine=self.state,
+        )
+        self.escalation_engine = EscalationEngine(self.config.escalation())
+        self.audit = AuditLogger(self.root / "data" / "audit_log.jsonl")
+        self.router = EscalationRouter(self.audit)
+        self.agent = InterpretationAgent(self.root / "knowledge_base")
+        self._last_cycle: CycleResult | None = None
+        self._last_notified_at: datetime | None = None
+        self.notification_cooldown_seconds = int(os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "300"))
+
+    def _top_trigger(self, snapshots: list[SignalSnapshot]) -> SignalSnapshot | None:
+        ranked = sorted(
+            snapshots,
+            key=lambda s: (LEVEL_WEIGHT.get(s.level, 0), abs(s.change), abs(s.value)),
+            reverse=True,
+        )
+        for item in ranked:
+            if item.level in {"orange", "red", "black"}:
+                return item
+        return None
+
+    def _should_route_notifications(self, escalation_level: str, snapshots: list[SignalSnapshot]) -> bool:
+        # Always notify when there is no previous baseline.
+        if self._last_cycle is None:
+            return True
+
+        previous_level = self._last_cycle.escalation_level
+        if previous_level != escalation_level:
+            return True
+
+        if self._last_notified_at is not None:
+            elapsed = (datetime.now(timezone.utc) - self._last_notified_at).total_seconds()
+            if elapsed < self.notification_cooldown_seconds:
+                return False
+
+        prev_by_id = {row.signal_id: row for row in self._last_cycle.snapshots}
+        for current in snapshots:
+            previous = prev_by_id.get(current.signal_id)
+            if previous is None:
+                continue
+            if current.level != previous.level and (
+                LEVEL_WEIGHT.get(current.level, 0) >= 2 or LEVEL_WEIGHT.get(previous.level, 0) >= 2
+            ):
+                return True
+
+            # Notify if critical signals move materially even without level change.
+            if LEVEL_WEIGHT.get(current.level, 0) >= 3:
+                baseline = max(1e-6, abs(previous.value))
+                if abs(current.value - previous.value) / baseline >= 0.05:
+                    return True
+
+        # Emit sparse heartbeat notifications for persistent severe states after cooldown.
+        return escalation_level in {"level_2_HEIGHTENED", "level_3_CRISIS"}
+
+    def _signal_group(self, signal_id: str) -> str:
+        sid = signal_id.upper()
+        if "CDS" in sid or "SPREAD" in sid:
+            return "credit_and_funding"
+        if "FX" in sid:
+            return "fx"
+        if "SENTIMENT" in sid:
+            return "sentiment"
+        if "SOFR" in sid or "SONIA" in sid or "OVERNIGHT" in sid or "CORRA" in sid:
+            return "rates"
+        if "VIX" in sid or "STOCK" in sid:
+            return "equity_and_volatility"
+        return "macro"
+
+    def _escalation_status_for(self, snapshots: list[SignalSnapshot]) -> dict[str, object]:
+        if not snapshots:
+            return {
+                "escalation_level": "level_0_BAU",
+                "actions": self.config.escalation().get("level_0_BAU", {}).get("actions", []),
+                "counts": {"green": 0, "yellow": 0, "orange": 0, "red": 0, "black": 0},
+            }
+        level, actions, counts = self.escalation_engine.compute(snapshots)
+        return {
+            "escalation_level": level,
+            "actions": actions,
+            "counts": counts,
+        }
+
+    def _group_health(self, snapshots: list[SignalSnapshot]) -> list[dict[str, object]]:
+        grouped: dict[str, dict[str, object]] = {}
+        for snapshot in snapshots:
+            group = self._signal_group(snapshot.signal_id)
+            item = grouped.setdefault(
+                group,
+                {
+                    "group": group,
+                    "signals": 0,
+                    "non_green": 0,
+                    "worst_level": "green",
+                    "avg_abs_change": 0.0,
+                    "members": [],
+                },
+            )
+
+            item["signals"] = int(item["signals"]) + 1
+            if snapshot.level != "green":
+                item["non_green"] = int(item["non_green"]) + 1
+            if LEVEL_WEIGHT[snapshot.level] > LEVEL_WEIGHT[str(item["worst_level"])]:
+                item["worst_level"] = snapshot.level
+            item["avg_abs_change"] = float(item["avg_abs_change"]) + abs(snapshot.change)
+            members = list(item["members"])
+            members.append(snapshot.signal_id)
+            item["members"] = members
+
+        output = []
+        for row in grouped.values():
+            signals = max(1, int(row["signals"]))
+            row["avg_abs_change"] = float(row["avg_abs_change"]) / signals
+            output.append(row)
+
+        output.sort(
+            key=lambda r: (
+                LEVEL_WEIGHT[str(r["worst_level"])],
+                int(r["non_green"]),
+                float(r["avg_abs_change"]),
+            ),
+            reverse=True,
+        )
+        return output
+
+    async def run_cycle(
+        self,
+        overrides: dict[str, float] | None = None,
+        route_notifications: bool = True,
+        cycle_context: dict[str, Any] | None = None,
+    ) -> CycleResult:
+        snapshots = await self.processor.process(overrides=overrides)
+        escalation_level, actions, counts = self.escalation_engine.compute(snapshots)
+
+        interpretation_summary = None
+        trigger = self._top_trigger(snapshots)
+        if trigger is not None:
+            interpretation = self.agent.analyze(trigger, snapshots, escalation_level)
+            interpretation_summary = interpretation.situation_assessment
+            self.audit.log(
+                "interpretation_generated",
+                {
+                    "trigger_signal": trigger.signal_id,
+                    "level": trigger.level,
+                    "citations": interpretation.citations,
+                },
+            )
+
+        notifications: list[dict[str, object]] = []
+        should_notify = route_notifications and self._should_route_notifications(escalation_level, snapshots)
+        if should_notify:
+            notifications = await self.router.route(
+                escalation_level=escalation_level,
+                actions=actions,
+                snapshots=snapshots,
+                interpretation_summary=interpretation_summary,
+            )
+            self._last_notified_at = datetime.now(timezone.utc)
+        elif route_notifications:
+            self.audit.log(
+                "notification_suppressed",
+                {
+                    "reason": "no_material_change_or_cooldown",
+                    "escalation_level": escalation_level,
+                    "cooldown_seconds": self.notification_cooldown_seconds,
+                },
+            )
+
+        cycle = CycleResult(
+            snapshots=snapshots,
+            escalation_level=escalation_level,
+            escalation_actions=actions,
+            routed_notifications=notifications,
+        )
+        self._last_cycle = cycle
+
+        hot = sorted(
+            [s for s in snapshots if s.level != "green"],
+            key=lambda s: (LEVEL_WEIGHT[s.level], abs(s.change)),
+            reverse=True,
+        )[:6]
+        self.audit.log(
+            "cycle_completed",
+            {
+                "escalation_level": escalation_level,
+                "signals": len(snapshots),
+                "counts": counts,
+                "hotspots": [
+                    {
+                        "signal_id": s.signal_id,
+                        "level": s.level,
+                        "value": round(s.value, 6),
+                        "change": round(s.change, 6),
+                    }
+                    for s in hot
+                ],
+                "context": cycle_context or {},
+            },
+        )
+        return cycle
+
+    async def run_scenario(self, scenario_id: str, route_notifications: bool = False) -> CycleResult:
+        template = SCENARIO_TEMPLATES.get(scenario_id)
+        if template is None:
+            raise ValueError(f"Unknown scenario template: {scenario_id}")
+
+        self.audit.log(
+            "scenario_started",
+            {
+                "scenario_id": scenario_id,
+                "name": template["name"],
+                "description": template["description"],
+            },
+        )
+
+        return await self.run_cycle(
+            overrides=dict(template.get("overrides", {})),
+            route_notifications=route_notifications,
+            cycle_context={
+                "mode": "scenario",
+                "scenario_id": scenario_id,
+                "scenario_name": template["name"],
+                "expected_level": template.get("expected_level"),
+            },
+        )
+
+    def scenario_templates(self) -> list[dict[str, object]]:
+        return [
+            {
+                "id": scenario_id,
+                "name": template["name"],
+                "description": template["description"],
+                "expected_level": template.get("expected_level"),
+                "overrides": template.get("overrides", {}),
+            }
+            for scenario_id, template in SCENARIO_TEMPLATES.items()
+        ]
+
+    def latest_signals(self) -> list[SignalSnapshot]:
+        by_id = self.store.latest_all()
+        ordered = []
+        for signal in self.signals:
+            signal_id = signal["id"]
+            if signal_id in by_id:
+                ordered.append(by_id[signal_id])
+        return ordered
+
+    def escalation_status(self) -> dict[str, object]:
+        snapshots = self.latest_signals()
+        return self._escalation_status_for(snapshots)
+
+    def dashboard_state(self) -> dict[str, object]:
+        snapshots = self.latest_signals()
+        status = self._escalation_status_for(snapshots)
+        hotspots = sorted(
+            [s for s in snapshots if s.level != "green"],
+            key=lambda s: (LEVEL_WEIGHT[s.level], abs(s.change)),
+            reverse=True,
+        )[:8]
+
+        return {
+            "timestamp_utc": utc_now_iso(),
+            "signals": [item.model_dump(mode="json") for item in snapshots],
+            "escalation": status,
+            "group_health": self._group_health(snapshots),
+            "active_hotspots": [item.model_dump(mode="json") for item in hotspots],
+            "last_cycle": self._last_cycle.model_dump(mode="json") if self._last_cycle else None,
+        }
+
+    def recent_signal_history(self, limit: int = 300) -> list[dict[str, object]]:
+        rows = self.store.recent(limit=limit)
+        return [row.model_dump(mode="json") for row in rows]
+
+    def signal_history(self, signal_id: str, limit: int = 200) -> list[dict[str, object]]:
+        rows = self.store.recent_for_signal(signal_id=signal_id, limit=limit)
+        return [row.model_dump(mode="json") for row in rows]
+
+    def audit_feed(self, limit: int = 200, event_type: str | None = None) -> list[dict[str, object]]:
+        return self.audit.recent(limit=limit, event_type=event_type)
+
+    def interpret(self, signal_id: str | None = None) -> InterpretationResult:
+        snapshots = self.latest_signals()
+        if not snapshots:
+            raise ValueError("No signals available. Run at least one cycle first.")
+
+        trigger: SignalSnapshot | None = None
+        if signal_id:
+            for s in snapshots:
+                if s.signal_id == signal_id:
+                    trigger = s
+                    break
+            if trigger is None:
+                raise ValueError(f"Signal {signal_id} not found.")
+        else:
+            trigger = self._top_trigger(snapshots)
+            if trigger is None:
+                trigger = max(snapshots, key=lambda s: abs(s.change))
+
+        tier = self.escalation_status()["escalation_level"]
+        return self.agent.analyze(trigger, snapshots, str(tier))

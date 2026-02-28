@@ -1,0 +1,75 @@
+export type Level = "green" | "yellow" | "orange" | "red" | "black";
+
+export type SignalSnapshot = {
+  signal_id: string;
+  name: string;
+  timestamp_utc: string;
+  value: number;
+  previous_value: number | null;
+  change: number;
+  pct_change: number;
+  level: Level;
+  action: string;
+  source: string;
+  metrics: Record<string, number>;
+};
+
+export type EscalationCounts = {
+  green: number;
+  yellow: number;
+  orange: number;
+  red: number;
+  black: number;
+};
+
+export type EscalationStatus = {
+  escalation_level: string;
+  actions: string[];
+  counts: EscalationCounts;
+};
+
+export type GroupHealth = {
+  group: string;
+  signals: number;
+  non_green: number;
+  worst_level: Level;
+  avg_abs_change: number;
+  members: string[];
+};
+
+export type DashboardState = {
+  timestamp_utc: string;
+  signals: SignalSnapshot[];
+  escalation: EscalationStatus;
+  group_health: GroupHealth[];
+  active_hotspots: SignalSnapshot[];
+  last_cycle: {
+    timestamp_utc: string;
+    escalation_level: string;
+  } | null;
+};
+
+export type InterpretationResult = {
+  situation_assessment: string;
+  historical_parallels: Array<{ event: string; analogy: string }>;
+  contagion_risk_map: Array<{ exposure: string; rationale: string }>;
+  suggested_defensive_actions: string[];
+  recommended_monitoring_additions: string[];
+  draft_escalation_email: string;
+  uncertainty: string;
+  citations: string[];
+};
+
+export type ScenarioTemplate = {
+  id: string;
+  name: string;
+  description: string;
+  expected_level: string;
+  overrides: Record<string, number>;
+};
+
+export type AuditEvent = {
+  event_type: string;
+  timestamp_utc: string;
+  payload: Record<string, unknown>;
+};

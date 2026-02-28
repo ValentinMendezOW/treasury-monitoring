@@ -1,0 +1,44 @@
+[project]
+name = "cibc-treasury-sentinel"
+version = "0.1.0"
+description = "CIBC Treasury Liquidity Signal Monitoring & Escalation PoC"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+  "fastapi==0.115.0",
+  "uvicorn[standard]==0.32.0",
+  "pydantic==2.10.6",
+  "eval-type-backport==0.3.1",
+  "pyyaml==6.0.2",
+  "httpx==0.28.1",
+  "python-dotenv==1.0.1",
+  "celery==5.4.0",
+  "redis==5.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==8.3.4",
+  "pytest-asyncio==0.24.0",
+]
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = [
+  "src",
+  "src.api",
+  "src.api.routes",
+  "src.escalation",
+  "src.ingestion",
+  "src.interpretation",
+  "src.signals",
+  "src.thresholds",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+asyncio_default_fixture_loop_scope = "function"

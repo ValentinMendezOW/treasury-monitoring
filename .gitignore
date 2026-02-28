@@ -1,0 +1,28 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+*.egg-info/
+
+# Frontend
+node_modules/
+dist/
+build/
+src/dashboard/node_modules/
+src/dashboard/dist/
+
+# Local runtime data
+data/*.jsonl
+
+# OS/editor
+.DS_Store
+.vscode/
+.idea/
+
+# Secrets
+.env
+.env.*
+!.env.example

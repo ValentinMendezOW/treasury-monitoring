@@ -1,0 +1,35 @@
+escalation_matrix:
+  level_0_BAU:
+    description: "Business As Usual"
+    condition: "All signals GREEN"
+    actions: ["standard_daily_report"]
+
+  level_1_ELEVATED:
+    description: "Elevated Monitoring"
+    condition: ">=2 signals YELLOW or >=1 signal ORANGE"
+    actions:
+      - "increase_polling_frequency_to_5min"
+      - "generate_daily_situation_summary"
+      - "email_liquidity_desk"
+
+  level_2_HEIGHTENED:
+    description: "Heightened Alert"
+    condition: ">=2 signals ORANGE or >=1 signal RED"
+    actions:
+      - "increase_polling_frequency_to_1min"
+      - "email_senior_treasury_management"
+      - "email_cfo_office"
+      - "trigger_interpretation_agent"
+      - "prepare_contingency_funding_plan_draft"
+
+  level_3_CRISIS:
+    description: "Liquidity Crisis Mode"
+    condition: ">=2 signals RED or >=1 signal BLACK"
+    actions:
+      - "activate_crisis_team_distribution_list"
+      - "call_management_committee"
+      - "trigger_interpretation_agent_full_analysis"
+      - "signal_fpa_new_balance_sheet_required"
+      - "signal_business_units_slow_growth"
+      - "prepare_regulatory_notification_draft"
+      - "log_all_actions_for_audit_trail"
