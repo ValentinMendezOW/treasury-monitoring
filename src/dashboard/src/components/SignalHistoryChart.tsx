@@ -88,8 +88,10 @@ export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }
             key={signal.signal_id}
             className={`signal-chip ${signal.signal_id === signalId ? "active" : ""}`}
             onClick={() => onSelectSignal(signal.signal_id)}
+            title={`${signal.signal_id} — ${signal.name}`}
           >
-            <span>{signal.signal_id}</span>
+            <span className="chip-title">{signal.name}</span>
+            <small className="chip-id">{signal.signal_id}</small>
             <small className={`lvl-text lvl-${signal.level}`}>{signal.level.toUpperCase()}</small>
           </button>
         ))}

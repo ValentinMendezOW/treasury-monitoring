@@ -538,8 +538,9 @@ strong {
 
 .signal-rail {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(192px, 1fr));
   gap: 8px;
+  align-items: stretch;
 }
 
 .signal-chip {
@@ -551,6 +552,8 @@ strong {
   cursor: pointer;
   display: grid;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
   transition: transform 0.12s ease, border-color 0.12s ease, background 0.12s ease;
 }
 
@@ -565,9 +568,22 @@ strong {
   background: #eaf3ff;
 }
 
-.signal-chip span {
+.signal-chip .chip-title {
   font-weight: 700;
-  font-size: 0.82rem;
+  font-size: 0.79rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.signal-chip .chip-id {
+  color: var(--ink-soft);
+  font-size: 0.68rem;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .lvl-text {
@@ -608,7 +624,7 @@ strong {
 
 .replay-controls {
   display: grid;
-  grid-template-columns: repeat(5, auto) minmax(180px, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 8px;
   align-items: end;
 }
@@ -619,6 +635,7 @@ strong {
   font-size: 0.82rem;
   font-weight: 600;
   color: var(--ink-soft);
+  min-width: 0;
 }
 
 .replay-controls select {
