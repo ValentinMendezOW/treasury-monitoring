@@ -16,6 +16,12 @@ class RunCycleRequest(BaseModel):
     scenario_id: str | None = None
 
 
+class BuildHistoricalReplayRequest(BaseModel):
+    days: int = Field(default=260, ge=30, le=1500)
+    refresh_market_data: bool = False
+    dump_path: str | None = None
+
+
 @router.get("/signals")
 def get_signals(service: TreasurySentinelService = Depends(get_service)) -> list[dict[str, object]]:
     return [item.model_dump(mode="json") for item in service.latest_signals()]
@@ -92,3 +98,51 @@ def get_audit_feed(
 @router.get("/scenario-templates")
 def get_scenario_templates(service: TreasurySentinelService = Depends(get_service)) -> list[dict[str, object]]:
     return service.scenario_templates()
+
+
+@router.post("/historical-replay/build")
+async def build_historical_replay(
+    request: BuildHistoricalReplayRequest,
+    service: TreasurySentinelService = Depends(get_service),
+) -> dict[str, object]:
+    try:
+        return await service.build_historical_replay(
+            days=request.days,
+            refresh_market_data=request.refresh_market_data,
+            dump_path=request.dump_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/historical-replay/meta")
+def get_historical_replay_meta(service: TreasurySentinelService = Depends(get_service)) -> dict[str, object]:
+    return service.historical_replay_metadata()
+
+
+@router.get("/historical-replay/frames")
+def get_historical_replay_frames(
+    limit: int = Query(default=400, ge=1, le=2000),
+    service: TreasurySentinelService = Depends(get_service),
+) -> list[dict[str, object]]:
+    return service.historical_replay_frames(limit=limit)
+
+
+@router.get("/historical-replay/frame/{frame_index}")
+def get_historical_replay_frame(
+    frame_index: int,
+    service: TreasurySentinelService = Depends(get_service),
+) -> dict[str, object]:
+    try:
+        return service.historical_replay_frame(frame_index=frame_index)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/historical-replay/signal/{signal_id}")
+def get_historical_replay_signal(
+    signal_id: str,
+    limit: int = Query(default=400, ge=1, le=2000),
+    service: TreasurySentinelService = Depends(get_service),
+) -> list[dict[str, object]]:
+    return service.historical_replay_signal(signal_id=signal_id, limit=limit)

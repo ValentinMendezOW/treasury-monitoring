@@ -45,6 +45,7 @@ export function MethodologyPanel({ signalCount }: Props) {
               <li>Non-finite inputs are sanitized before metric derivation.</li>
               <li>FX and VIX feeds apply plausibility ranges to avoid fallback contamination from equity-like values.</li>
               <li>Historical series are persisted each cycle for replay, auditability, and trend analysis.</li>
+              <li>Demo replay mode can ingest free historical feeds (Yahoo + FRED) and simulate trigger paths through time.</li>
             </ul>
           </article>
 

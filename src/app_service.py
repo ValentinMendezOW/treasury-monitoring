@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +11,7 @@ from src.escalation.audit import AuditLogger
 from src.escalation.router import EscalationRouter
 from src.ingestion.factory import build_sources
 from src.interpretation.agent import InterpretationAgent
+from src.historical.replay import HistoricalReplayBuilder
 from src.models import CycleResult, InterpretationResult, SignalSnapshot
 from src.signals.processor import SignalProcessor
 from src.signals.registry import SignalRegistry
@@ -107,9 +109,32 @@ class TreasurySentinelService:
         self.audit = AuditLogger(self.root / "data" / "audit_log.jsonl")
         self.router = EscalationRouter(self.audit)
         self.agent = InterpretationAgent(self.root / "knowledge_base")
+        self.replay_path = self.root / "data" / "historical_replay.json"
+        self._historical_replay = self._load_historical_replay()
         self._last_cycle: CycleResult | None = None
         self._last_notified_at: datetime | None = None
         self.notification_cooldown_seconds = int(os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "300"))
+
+    def _load_historical_replay(self) -> dict[str, Any]:
+        if not self.replay_path.exists():
+            return {"metadata": {}, "frames": []}
+        try:
+            with self.replay_path.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+        except Exception:
+            return {"metadata": {}, "frames": []}
+        if not isinstance(payload, dict):
+            return {"metadata": {}, "frames": []}
+        frames = payload.get("frames", [])
+        if not isinstance(frames, list):
+            frames = []
+        metadata = payload.get("metadata", {})
+        if not isinstance(metadata, dict):
+            metadata = {}
+        return {
+            "metadata": metadata,
+            "frames": frames,
+        }
 
     def _top_trigger(self, snapshots: list[SignalSnapshot]) -> SignalSnapshot | None:
         ranked = sorted(
@@ -400,3 +425,94 @@ class TreasurySentinelService:
 
         tier = self.escalation_status()["escalation_level"]
         return self.agent.analyze(trigger, snapshots, str(tier))
+
+    async def build_historical_replay(
+        self,
+        days: int = 260,
+        refresh_market_data: bool = False,
+        dump_path: str | None = None,
+    ) -> dict[str, object]:
+        resolved_dump_path: Path | None = None
+        if dump_path:
+            candidate = Path(dump_path)
+            resolved_dump_path = candidate if candidate.is_absolute() else (self.root / candidate)
+
+        builder = HistoricalReplayBuilder(
+            root=self.root,
+            signals=self.signals,
+            evaluator=self.evaluator,
+            escalation_engine=self.escalation_engine,
+        )
+        dataset = await builder.build(
+            days=days,
+            refresh_market_data=refresh_market_data,
+            dump_path=resolved_dump_path,
+        )
+        self._historical_replay = dataset
+        metadata = dict(dataset.get("metadata", {}))
+        self.audit.log(
+            "historical_replay_built",
+            {
+                "frames": metadata.get("frames", 0),
+                "start_timestamp_utc": metadata.get("start_timestamp_utc"),
+                "end_timestamp_utc": metadata.get("end_timestamp_utc"),
+                "market_data_source": metadata.get("market_data_source"),
+            },
+        )
+        return metadata
+
+    def historical_replay_metadata(self) -> dict[str, object]:
+        meta = dict(self._historical_replay.get("metadata", {}))
+        return {
+            "built_at_utc": str(meta.get("built_at_utc", "")),
+            "market_data_source": str(meta.get("market_data_source", "")),
+            "market_dump_path": str(meta.get("market_dump_path", "")),
+            "frames": int(meta.get("frames", 0) or 0),
+            "start_timestamp_utc": str(meta.get("start_timestamp_utc", "")),
+            "end_timestamp_utc": str(meta.get("end_timestamp_utc", "")),
+            "signals": list(meta.get("signals", [])),
+        }
+
+    def historical_replay_frames(self, limit: int = 400) -> list[dict[str, object]]:
+        frames = list(self._historical_replay.get("frames", []))
+        if limit > 0:
+            frames = frames[-limit:]
+        output: list[dict[str, object]] = []
+        for frame in frames:
+            row = dict(frame)
+            row.pop("snapshots", None)
+            output.append(row)
+        return output
+
+    def historical_replay_frame(self, frame_index: int) -> dict[str, object]:
+        frames = list(self._historical_replay.get("frames", []))
+        if frame_index < 0 or frame_index >= len(frames):
+            raise ValueError(f"Frame index {frame_index} out of range (0..{max(len(frames) - 1, 0)}).")
+        return dict(frames[frame_index])
+
+    def historical_replay_signal(self, signal_id: str, limit: int = 400) -> list[dict[str, object]]:
+        frames = list(self._historical_replay.get("frames", []))
+        points: list[dict[str, object]] = []
+        for frame in frames:
+            snapshots = frame.get("snapshots", [])
+            if not isinstance(snapshots, list):
+                continue
+            for snapshot in snapshots:
+                if not isinstance(snapshot, dict):
+                    continue
+                if snapshot.get("signal_id") != signal_id:
+                    continue
+                points.append(
+                    {
+                        "index": frame.get("index"),
+                        "timestamp_utc": frame.get("timestamp_utc"),
+                        "value": snapshot.get("value"),
+                        "change": snapshot.get("change"),
+                        "level": snapshot.get("level"),
+                        "action": snapshot.get("action"),
+                    }
+                )
+                break
+        if limit > 0:
+            points = points[-limit:]
+        return points

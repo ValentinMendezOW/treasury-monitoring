@@ -73,3 +73,44 @@ export type AuditEvent = {
   timestamp_utc: string;
   payload: Record<string, unknown>;
 };
+
+export type HistoricalReplayMeta = {
+  built_at_utc: string;
+  market_data_source: string;
+  market_dump_path: string;
+  frames: number;
+  start_timestamp_utc: string;
+  end_timestamp_utc: string;
+  signals: string[];
+};
+
+export type HistoricalReplayHotspot = {
+  signal_id: string;
+  level: Level;
+  value: number;
+  change: number;
+  action: string;
+};
+
+export type HistoricalReplayFrame = {
+  index: number;
+  timestamp_utc: string;
+  escalation_level: string;
+  actions: string[];
+  counts: EscalationCounts;
+  triggered_signals: string[];
+  hotspots: HistoricalReplayHotspot[];
+};
+
+export type HistoricalReplayFrameDetail = HistoricalReplayFrame & {
+  snapshots: SignalSnapshot[];
+};
+
+export type HistoricalReplaySignalPoint = {
+  index: number;
+  timestamp_utc: string;
+  value: number;
+  change: number;
+  level: Level;
+  action: string;
+};

@@ -57,6 +57,35 @@ npm install
 npm run dev
 ```
 
+## Historical Replay Demo (Free Data)
+For demos, the app can fetch free historical market series and build a step-through replay timeline.
+
+### Option A: Build replay directly via API
+```bash
+curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
+  -H "content-type: application/json" \
+  -d '{"days":260,"refresh_market_data":true}'
+```
+
+Then use:
+- `GET /historical-replay/meta`
+- `GET /historical-replay/frames`
+- `GET /historical-replay/signal/{signal_id}`
+- `GET /historical-replay/frame/{frame_index}`
+
+### Option B: Manual dump workflow
+Fetch and store a reusable dump:
+```bash
+python scripts/fetch_historical_market_dump.py --days 260 --output data/historical_market_dump.json
+```
+
+Build replay from the saved dump:
+```bash
+curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
+  -H "content-type: application/json" \
+  -d '{"days":260,"refresh_market_data":false,"dump_path":"data/historical_market_dump.json"}'
+```
+
 ## Repository Structure
 - `src/api` FastAPI endpoints and app wiring
 - `src/ingestion` source connectors and fallback fetchers

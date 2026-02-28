@@ -3,6 +3,7 @@ import { AgentPanel } from "./components/AgentPanel";
 import { AuditFeed } from "./components/AuditFeed";
 import { EscalationBanner } from "./components/EscalationBanner";
 import { GroupHealthBoard } from "./components/GroupHealthBoard";
+import { HistoricalReplayLab } from "./components/HistoricalReplayLab";
 import { HotspotList } from "./components/HotspotList";
 import { MethodologyPanel } from "./components/MethodologyPanel";
 import { ScenarioLab } from "./components/ScenarioLab";
@@ -13,6 +14,9 @@ import "./styles.css";
 import type {
   AuditEvent,
   DashboardState,
+  HistoricalReplayFrame,
+  HistoricalReplayMeta,
+  HistoricalReplaySignalPoint,
   InterpretationResult,
   ScenarioTemplate,
   SignalSnapshot,
@@ -53,6 +57,12 @@ export default function App() {
   const [runningAgent, setRunningAgent] = useState(false);
   const [lastRefresh, setLastRefresh] = useState("");
   const [error, setError] = useState("");
+  const [replayFrames, setReplayFrames] = useState<HistoricalReplayFrame[]>([]);
+  const [replayMeta, setReplayMeta] = useState<HistoricalReplayMeta | null>(null);
+  const [replaySignalPoints, setReplaySignalPoints] = useState<HistoricalReplaySignalPoint[]>([]);
+  const [selectedReplayFrameIndex, setSelectedReplayFrameIndex] = useState(0);
+  const [buildingReplay, setBuildingReplay] = useState(false);
+  const [playingReplay, setPlayingReplay] = useState(false);
 
   const signals = dashboard.signals;
 
@@ -78,6 +88,59 @@ export default function App() {
     }
     const history = await apiGet<SignalSnapshot[]>(`/history/signals/${signalId}?limit=150`);
     setSignalHistory(history);
+  }
+
+  async function fetchReplaySignal(signalId: string): Promise<void> {
+    if (!signalId) {
+      setReplaySignalPoints([]);
+      return;
+    }
+    const points = await apiGet<HistoricalReplaySignalPoint[]>(`/historical-replay/signal/${signalId}?limit=500`);
+    setReplaySignalPoints(points);
+  }
+
+  async function hydrateReplay(): Promise<void> {
+    const [meta, frames] = await Promise.all([
+      apiGet<HistoricalReplayMeta>("/historical-replay/meta"),
+      apiGet<HistoricalReplayFrame[]>("/historical-replay/frames?limit=500"),
+    ]);
+    setReplayMeta(meta);
+    setReplayFrames(frames);
+
+    if (!frames.length) {
+      setReplaySignalPoints([]);
+      setSelectedReplayFrameIndex(0);
+      return;
+    }
+
+    const lastIndex = frames[frames.length - 1]?.index ?? 0;
+    setSelectedReplayFrameIndex(lastIndex);
+
+    const fallbackSignal =
+      selectedSignalId || frames[frames.length - 1]?.hotspots[0]?.signal_id || dashboard.signals[0]?.signal_id || "";
+    if (fallbackSignal) {
+      if (fallbackSignal !== selectedSignalId) {
+        setSelectedSignalId(fallbackSignal);
+        await fetchSignalHistory(fallbackSignal);
+      }
+      await fetchReplaySignal(fallbackSignal);
+    }
+  }
+
+  async function buildReplay(): Promise<void> {
+    setBuildingReplay(true);
+    setError("");
+    try {
+      await apiPost("/historical-replay/build", {
+        days: 260,
+        refresh_market_data: true,
+      });
+      await hydrateReplay();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to build historical replay.");
+    } finally {
+      setBuildingReplay(false);
+    }
   }
 
   async function hydrateDashboard(): Promise<void> {
@@ -176,6 +239,9 @@ export default function App() {
   async function onSelectSignal(signalId: string): Promise<void> {
     setSelectedSignalId(signalId);
     await fetchSignalHistory(signalId);
+    if (replayFrames.length) {
+      await fetchReplaySignal(signalId);
+    }
   }
 
   useEffect(() => {
@@ -188,6 +254,11 @@ export default function App() {
         setError(err instanceof Error ? err.message : "Failed to load scenario templates.");
       }
       await runLiveCycle();
+      try {
+        await hydrateReplay();
+      } catch {
+        // Replay is optional for first-load.
+      }
     };
 
     void boot();
@@ -200,6 +271,23 @@ export default function App() {
 
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => {
+    if (!playingReplay || replayFrames.length === 0) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setSelectedReplayFrameIndex((prev) => {
+        const maxIndex = replayFrames[replayFrames.length - 1]?.index ?? prev;
+        if (prev >= maxIndex) {
+          setPlayingReplay(false);
+          return maxIndex;
+        }
+        return prev + 1;
+      });
+    }, 900);
+    return () => window.clearInterval(timer);
+  }, [playingReplay, replayFrames]);
 
   return (
     <main className="app-shell">
@@ -288,6 +376,45 @@ export default function App() {
           onChangeOverride={onChangeOverride}
           onRunCustom={() => {
             void runCustomScenario();
+          }}
+        />
+      </section>
+
+      <section className="row-full">
+        <HistoricalReplayLab
+          frames={replayFrames}
+          signalPoints={replaySignalPoints}
+          selectedFrameIndex={selectedReplayFrameIndex}
+          selectedSignalId={selectedSignalId}
+          availableSignalIds={
+            dashboard.signals.length
+              ? dashboard.signals.map((signal) => signal.signal_id)
+              : (replayMeta?.signals ?? [])
+          }
+          building={buildingReplay}
+          playing={playingReplay}
+          meta={replayMeta}
+          onBuild={() => {
+            void buildReplay();
+          }}
+          onTogglePlay={() => setPlayingReplay((prev) => !prev)}
+          onStep={(delta) => {
+            setPlayingReplay(false);
+            setSelectedReplayFrameIndex((prev) => {
+              if (!replayFrames.length) {
+                return 0;
+              }
+              const minIndex = replayFrames[0]?.index ?? 0;
+              const maxIndex = replayFrames[replayFrames.length - 1]?.index ?? 0;
+              return Math.min(maxIndex, Math.max(minIndex, prev + delta));
+            });
+          }}
+          onSelectFrame={(index) => {
+            setPlayingReplay(false);
+            setSelectedReplayFrameIndex(index);
+          }}
+          onSelectSignal={(signalId) => {
+            void onSelectSignal(signalId);
           }}
         />
       </section>
