@@ -237,9 +237,12 @@ signals:
       red:    { daily_pct_change_gt: 4.0, action: "alert_treasury_head_and_cfo" }
 
   - id: "FACTIVA_SENTIMENT_CIBC"
-    name: "Factiva Sentiment Score - CIBC"
-    source: "factiva"
+    name: "Perplexity Finance Sentiment - CIBC"
+    source: "perplexity_finance"
+    fallback_source: "factiva"
     entity: "Canadian Imperial Bank of Commerce"
+    perplexity_query: "Assess current financial sentiment for Canadian Imperial Bank of Commerce (CIBC / CM.TO) with emphasis on credit risk, liquidity, earnings stability, and regulatory headlines."
+    perplexity_recency: "day"
     frequency: "hourly"
     unit: "sentiment_score"
     direction: "negative_is_bad"
@@ -250,9 +253,12 @@ signals:
       red:    { score_lt: -0.6, action: "alert_treasury_head_and_cfo" }
 
   - id: "FACTIVA_SENTIMENT_COUNTRY"
-    name: "Factiva Sentiment - Emerging Market Sovereigns"
-    source: "factiva"
+    name: "Perplexity Finance Sentiment - Emerging Market Sovereigns"
+    source: "perplexity_finance"
+    fallback_source: "factiva"
     entities: ["Argentina", "Brazil", "Turkey", "South Africa", "Russia", "Mexico", "India"]
+    perplexity_query: "Assess current financial sentiment for major emerging-market sovereign credit risk (Argentina, Brazil, Turkey, South Africa, Russia, Mexico, India), focusing on debt stress, refinancing, and risk-off contagion."
+    perplexity_recency: "day"
     frequency: "hourly"
     unit: "sentiment_score"
     direction: "negative_is_bad"

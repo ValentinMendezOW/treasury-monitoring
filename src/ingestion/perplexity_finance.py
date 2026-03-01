@@ -1,0 +1,246 @@
+from __future__ import annotations
+
+import json
+import math
+import os
+import re
+import time
+from typing import Any
+
+import httpx
+
+from src.ingestion.base import DataSource
+
+
+_JSON_PATTERN = re.compile(r"\{.*\}", flags=re.DOTALL)
+_LABEL_TO_SCORE = {
+    "bullish": 0.6,
+    "bearish": -0.6,
+    "neutral": 0.0,
+}
+
+
+def _is_finite_number(value: Any) -> bool:
+    if not isinstance(value, (float, int)):
+        return False
+    return math.isfinite(float(value))
+
+
+class PerplexityFinanceSource(DataSource):
+    name = "perplexity_finance"
+
+    def __init__(self, api_key: str | None = None) -> None:
+        key_from_env = os.getenv("PPLX_API_KEY") or os.getenv("PERPLEXITY_API_KEY")
+        self.api_key = (api_key if api_key is not None else (key_from_env or "")).strip()
+
+        self.api_url = os.getenv("PPLX_FINANCE_API_URL", "https://api.perplexity.ai/chat/completions")
+        self.model = os.getenv("PPLX_FINANCE_MODEL", "sonar-pro")
+        self.timeout_seconds = float(os.getenv("PPLX_FINANCE_TIMEOUT_SECONDS", "20"))
+        self.cache_ttl_seconds = max(10, int(os.getenv("PPLX_FINANCE_TTL_SECONDS", "300")))
+        self.default_recency = os.getenv("PPLX_FINANCE_RECENCY", "day")
+
+        raw_domain_filter = os.getenv("PPLX_FINANCE_DOMAIN_FILTER", "")
+        self.default_domain_filter = [token.strip() for token in raw_domain_filter.split(",") if token.strip()][:20]
+
+        self._cache: dict[str, tuple[float, float]] = {}
+
+    @staticmethod
+    def _extract_json_blob(content: str) -> dict[str, Any] | None:
+        text = content.strip()
+        if not text:
+            return None
+
+        if text.startswith("```"):
+            lines = text.splitlines()
+            if len(lines) >= 2:
+                lines = lines[1:]
+            if lines and lines[-1].strip().startswith("```"):
+                lines = lines[:-1]
+            text = "\n".join(lines).strip()
+
+        try:
+            payload = json.loads(text)
+            if isinstance(payload, dict):
+                return payload
+        except json.JSONDecodeError:
+            pass
+
+        match = _JSON_PATTERN.search(text)
+        if not match:
+            return None
+
+        try:
+            payload = json.loads(match.group(0))
+            if isinstance(payload, dict):
+                return payload
+        except json.JSONDecodeError:
+            return None
+        return None
+
+    @staticmethod
+    def _score_from_payload(payload: dict[str, Any]) -> float | None:
+        raw_score = payload.get("score")
+        if _is_finite_number(raw_score):
+            return max(-1.0, min(1.0, float(raw_score)))
+
+        label = str(payload.get("sentiment_label", "")).strip().lower()
+        if label in _LABEL_TO_SCORE:
+            return _LABEL_TO_SCORE[label]
+        return None
+
+    @staticmethod
+    def _score_from_text_fallback(text: str) -> float:
+        lower = text.lower()
+        if "bearish" in lower or "negative sentiment" in lower:
+            return -0.55
+        if "bullish" in lower or "positive sentiment" in lower:
+            return 0.55
+        return 0.0
+
+    def _cache_key(self, signal: dict[str, Any]) -> str:
+        recency = str(signal.get("perplexity_recency", self.default_recency))
+        query = self._build_query(signal)
+        return f"{query}|{recency}"
+
+    def _build_query(self, signal: dict[str, Any]) -> str:
+        explicit = str(signal.get("perplexity_query", "")).strip()
+        if explicit:
+            return explicit
+
+        entity = str(signal.get("entity", "")).strip()
+        entities = signal.get("entities", [])
+        if not entity and isinstance(entities, list):
+            entity = ", ".join(str(item) for item in entities if item)
+
+        if entity:
+            return f"Assess current financial sentiment for {entity}. Focus on credit, liquidity, and market-risk implications."
+        return f"Assess current financial sentiment for {signal.get('id', 'target')}."
+
+    def _build_request_payload(self, signal: dict[str, Any], use_structured_output: bool) -> dict[str, Any]:
+        query = self._build_query(signal)
+        recency = str(signal.get("perplexity_recency", self.default_recency))
+        domain_filter = signal.get("perplexity_domain_filter")
+        if isinstance(domain_filter, str):
+            domains = [token.strip() for token in domain_filter.split(",") if token.strip()][:20]
+        elif isinstance(domain_filter, list):
+            domains = [str(token).strip() for token in domain_filter if str(token).strip()][:20]
+        else:
+            domains = list(self.default_domain_filter)
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a financial risk sentiment classifier. "
+                        "Classify latest sentiment as bullish, neutral, or bearish. "
+                        "Score must be between -1.0 and 1.0 where negative means risk-off."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Query: {query}\n"
+                        "Return current sentiment for treasury risk monitoring over the requested recency window."
+                    ),
+                },
+            ],
+            "temperature": 0.0,
+            "max_tokens": 250,
+            "search_mode": "web",
+            "search_recency_filter": recency,
+            "search_language_filter": ["en"],
+            "return_related_questions": False,
+            "web_search_options": {
+                "search_context_size": "medium",
+                "user_location": {
+                    "country": "US",
+                },
+            },
+        }
+        if domains:
+            payload["search_domain_filter"] = domains
+
+        if use_structured_output:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "finance_sentiment",
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["sentiment_label", "score"],
+                        "properties": {
+                            "sentiment_label": {
+                                "type": "string",
+                                "enum": ["bullish", "neutral", "bearish"],
+                            },
+                            "score": {
+                                "type": "number",
+                                "minimum": -1.0,
+                                "maximum": 1.0,
+                            },
+                            "confidence": {
+                                "type": "number",
+                                "minimum": 0.0,
+                                "maximum": 1.0,
+                            },
+                            "key_drivers": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+            }
+        return payload
+
+    async def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.api_key:
+            raise RuntimeError("Missing PPLX_API_KEY/PERPLEXITY_API_KEY for perplexity_finance source.")
+
+        headers = {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+        }
+        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+            response = await client.post(self.api_url, headers=headers, json=payload)
+            response.raise_for_status()
+            return response.json()
+
+    async def _request_sentiment(self, signal: dict[str, Any]) -> dict[str, Any]:
+        structured_payload = self._build_request_payload(signal, use_structured_output=True)
+        try:
+            return await self._post(structured_payload)
+        except httpx.HTTPStatusError as exc:
+            # Some tiers/accounts may reject response_format. Retry without it.
+            if exc.response.status_code not in {400, 422}:
+                raise
+        plain_payload = self._build_request_payload(signal, use_structured_output=False)
+        return await self._post(plain_payload)
+
+    async def fetch(self, signal: dict[str, Any]) -> float:
+        cache_key = self._cache_key(signal)
+        now_ts = time.time()
+        cached = self._cache.get(cache_key)
+        if cached and (now_ts - cached[1]) < self.cache_ttl_seconds:
+            return cached[0]
+
+        response = await self._request_sentiment(signal)
+        choices = response.get("choices", [])
+        if not isinstance(choices, list) or not choices:
+            raise ValueError("Perplexity response missing choices.")
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message", {}) if isinstance(first, dict) else {}
+        content = str(message.get("content", "")).strip()
+        if not content:
+            raise ValueError("Perplexity response missing message content.")
+
+        payload = self._extract_json_blob(content)
+        score = self._score_from_payload(payload or {})
+        if score is None:
+            score = self._score_from_text_fallback(content)
+
+        self._cache[cache_key] = (score, now_ts)
+        return score

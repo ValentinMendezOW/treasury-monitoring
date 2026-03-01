@@ -41,6 +41,11 @@ Note: Root path `/` is not a product page for the API. Use `/health` for livenes
   - `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>`
 - Optional hardening (if host working directory is not repo root):
   - `TREASURY_SENTINEL_ROOT=/opt/render/project/src`
+- Optional live sentiment source (Perplexity Sonar):
+  - `PPLX_API_KEY=<your-perplexity-key>`
+  - `PPLX_FINANCE_MODEL=sonar-pro`
+  - `PPLX_FINANCE_RECENCY=day`
+  - `PPLX_FINANCE_TTL_SECONDS=300`
 - Recommended operational setting:
   - `NOTIFICATION_COOLDOWN_SECONDS=300`
 
@@ -118,6 +123,8 @@ The platform follows the four-group structure defined in the source prompt:
 - Market-wide funding and volatility indicators (for example VIX, SOFR, policy rates).
 - FX stress indicators (major CAD crosses and volatility-style movement checks).
 - Sentiment indicators (negative-score style stress inputs).
+
+The sentiment indicators can be sourced from Perplexity Sonar (with web search + recency filters) when `PPLX_API_KEY` is set, and automatically fall back to the legacy Factiva-style synthetic connector if unavailable.
 
 All signals are config-driven in `config/signals.yaml`, which keeps onboarding and threshold tuning outside core code paths.
 
