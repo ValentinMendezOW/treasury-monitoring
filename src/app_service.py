@@ -519,6 +519,68 @@ class TreasurySentinelService:
             points = points[-limit:]
         return points
 
+    @staticmethod
+    def _sentiment_label_from_score(score: float) -> str:
+        if score > 0.15:
+            return "bullish"
+        if score < -0.15:
+            return "bearish"
+        return "neutral"
+
+    async def _perplexity_query_fallback(
+        self,
+        query: str,
+        recency: str | None,
+        reason: str,
+    ) -> dict[str, object]:
+        snapshots = self.latest_signals()
+        if not snapshots:
+            await self.run_cycle(
+                route_notifications=False,
+                cycle_context={"mode": "perplexity_fallback_seed"},
+            )
+            snapshots = self.latest_signals()
+
+        sentiment_ids = {"FACTIVA_SENTIMENT_CIBC", "FACTIVA_SENTIMENT_COUNTRY"}
+        sentiment_rows = [row for row in snapshots if row.signal_id in sentiment_ids]
+        if sentiment_rows:
+            sentiment_score = sum(row.value for row in sentiment_rows) / len(sentiment_rows)
+        else:
+            sentiment_score = 0.0
+        sentiment_label = self._sentiment_label_from_score(sentiment_score)
+
+        stressed = sorted(
+            [row for row in snapshots if row.level != "green"],
+            key=lambda row: (LEVEL_WEIGHT.get(row.level, 0), abs(row.change)),
+            reverse=True,
+        )[:4]
+        key_drivers = (
+            [f"{row.signal_id}: {row.level.upper()} (delta {row.change:+.2f})" for row in stressed]
+            if stressed
+            else ["Current cycle is predominantly green; no major stressed hotspots detected."]
+        )
+
+        answer = (
+            "Perplexity Sonar is not configured on the backend right now, so this response is generated from local "
+            "signal state and fallback sentiment logic. Add PPLX_API_KEY in Render and redeploy to enable live "
+            "Perplexity Finance responses with external citations."
+        )
+
+        return {
+            "answer": answer,
+            "sentiment_label": sentiment_label,
+            "sentiment_score": round(sentiment_score, 4),
+            "confidence": None,
+            "key_drivers": key_drivers,
+            "citations": [],
+            "model": "fallback-local",
+            "recency": (recency or "day"),
+            "fallback_mode": True,
+            "configuration_hint": "Set PPLX_API_KEY in Render environment variables and redeploy the API service.",
+            "error_reason": reason,
+            "query_echo": query[:500],
+        }
+
     async def query_perplexity_finance(
         self,
         query: str,
@@ -528,7 +590,23 @@ class TreasurySentinelService:
         if not isinstance(source, PerplexityFinanceSource):
             raise RuntimeError("Perplexity finance source is not configured.")
 
-        result = await source.ask(query=query, recency=recency)
+        try:
+            result = await source.ask(query=query, recency=recency)
+        except Exception as exc:
+            result = await self._perplexity_query_fallback(
+                query=query,
+                recency=recency,
+                reason=str(exc),
+            )
+            self.audit.log(
+                "perplexity_finance_query_fallback",
+                {
+                    "query": query[:500],
+                    "reason": str(exc)[:500],
+                },
+            )
+            return result
+
         self.audit.log(
             "perplexity_finance_query",
             {

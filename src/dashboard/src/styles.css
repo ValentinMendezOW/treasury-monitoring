@@ -1049,6 +1049,12 @@ strong {
   font-size: 0.75rem;
 }
 
+.sonar-config-hint {
+  color: #9a2e1f;
+  font-weight: 700;
+  font-size: 0.76rem;
+}
+
 .sonar-driver-list {
   margin: 0;
   padding-left: 18px;

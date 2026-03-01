@@ -35,6 +35,10 @@ The system is live as a two-part deployment:
 - `GET /historical-replay/signal/{signal_id}`
 - `POST /perplexity-finance/query`
 
+Perplexity query behavior:
+- If `PPLX_API_KEY` is configured, responses come from live Sonar with citations.
+- If the key is missing or Sonar call fails, the endpoint returns a graceful local fallback response (no hard 400 for operators).
+
 Note: Root path `/` is not a product page for the API. Use `/health` for liveness and `/docs` for Swagger.
 
 ## Deployment Model

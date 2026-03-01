@@ -34,3 +34,30 @@ def test_scenario_templates_and_run_cycle_with_overrides() -> None:
     cycle_payload = cycle.json()
     assert "snapshots" in cycle_payload
     assert "escalation_level" in cycle_payload
+
+
+def test_perplexity_query_gracefully_falls_back_when_key_missing() -> None:
+    client = TestClient(app)
+
+    seed = client.post(
+        "/run-cycle",
+        json={
+            "route_notifications": False,
+        },
+    )
+    assert seed.status_code == 200
+
+    query = client.post(
+        "/perplexity-finance/query",
+        json={
+            "query": "What are the biggest liquidity risk drivers for CIBC right now?",
+            "recency": "day",
+        },
+    )
+    assert query.status_code == 200
+    payload = query.json()
+    assert "answer" in payload
+    assert "sentiment_label" in payload
+    assert "sentiment_score" in payload
+    if payload.get("model") == "fallback-local":
+        assert "configuration_hint" in payload

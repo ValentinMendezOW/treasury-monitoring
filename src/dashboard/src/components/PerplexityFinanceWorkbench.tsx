@@ -170,6 +170,10 @@ export function PerplexityFinanceWorkbench() {
                   </div>
                 ) : null}
 
+                {turn.payload?.configuration_hint ? (
+                  <small className="sonar-config-hint">{turn.payload.configuration_hint}</small>
+                ) : null}
+
                 {turn.payload?.key_drivers?.length ? (
                   <ul className="sonar-driver-list">
                     {turn.payload.key_drivers.slice(0, 4).map((driver) => (

@@ -124,4 +124,7 @@ export type PerplexityFinanceAnswer = {
   citations: string[];
   model: string;
   recency: string;
+  fallback_mode?: boolean;
+  configuration_hint?: string;
+  error_reason?: string;
 };
