@@ -22,6 +22,11 @@ class BuildHistoricalReplayRequest(BaseModel):
     dump_path: str | None = None
 
 
+class PerplexityFinanceQueryRequest(BaseModel):
+    query: str = Field(min_length=8, max_length=1200)
+    recency: str | None = Field(default="day")
+
+
 @router.get("/signals")
 def get_signals(service: TreasurySentinelService = Depends(get_service)) -> list[dict[str, object]]:
     return [item.model_dump(mode="json") for item in service.latest_signals()]
@@ -146,3 +151,17 @@ def get_historical_replay_signal(
     service: TreasurySentinelService = Depends(get_service),
 ) -> list[dict[str, object]]:
     return service.historical_replay_signal(signal_id=signal_id, limit=limit)
+
+
+@router.post("/perplexity-finance/query")
+async def query_perplexity_finance(
+    request: PerplexityFinanceQueryRequest,
+    service: TreasurySentinelService = Depends(get_service),
+) -> dict[str, object]:
+    try:
+        return await service.query_perplexity_finance(
+            query=request.query,
+            recency=request.recency,
+        )
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

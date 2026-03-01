@@ -1,0 +1,212 @@
+import React, { FormEvent, useMemo, useState } from "react";
+import { apiPost } from "../lib/api";
+import type { PerplexityFinanceAnswer } from "../types";
+
+type ChatTurn = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  payload?: PerplexityFinanceAnswer;
+};
+
+const SUGGESTED_QUESTIONS = [
+  "What are the top market catalysts in the last 24h that could pressure CIBC liquidity risk?",
+  "How does current sentiment on Canadian banks compare with U.S. money-center banks today?",
+  "Which macro headlines are driving risk-off positioning in CAD funding markets this week?",
+  "What are the most-cited concerns around CIBC credit spreads and refinancing conditions right now?",
+  "What signals would suggest sentiment is worsening toward an escalation-triggering state?",
+];
+
+function labelFromScore(score: number): string {
+  if (score > 0.15) {
+    return "bullish";
+  }
+  if (score < -0.15) {
+    return "bearish";
+  }
+  return "neutral";
+}
+
+export function PerplexityFinanceWorkbench() {
+  const [openWhy, setOpenWhy] = useState(false);
+  const [input, setInput] = useState("");
+  const [recency, setRecency] = useState("day");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const [turns, setTurns] = useState<ChatTurn[]>([
+    {
+      id: "seed",
+      role: "assistant",
+      text: "Ask Perplexity Sonar Finance for live, source-backed market context tied to treasury risk signals.",
+    },
+  ]);
+
+  const ask = async (question: string): Promise<void> => {
+    const trimmed = question.trim();
+    if (!trimmed || loading) {
+      return;
+    }
+
+    const userTurn: ChatTurn = {
+      id: `u-${Date.now()}`,
+      role: "user",
+      text: trimmed,
+    };
+    setTurns((prev) => [...prev, userTurn]);
+    setLoading(true);
+    setError("");
+    setInput("");
+
+    try {
+      const result = await apiPost<PerplexityFinanceAnswer>("/perplexity-finance/query", {
+        query: trimmed,
+        recency,
+      });
+      const assistantTurn: ChatTurn = {
+        id: `a-${Date.now()}`,
+        role: "assistant",
+        text: result.answer,
+        payload: result,
+      };
+      setTurns((prev) => [...prev, assistantTurn]);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to query Perplexity Finance.";
+      setError(message);
+      setTurns((prev) => [
+        ...prev,
+        {
+          id: `aerr-${Date.now()}`,
+          role: "assistant",
+          text: `Request failed: ${message}`,
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const latestAnswer = useMemo(() => {
+    for (let idx = turns.length - 1; idx >= 0; idx -= 1) {
+      const turn = turns[idx];
+      if (turn.role === "assistant" && turn.payload) {
+        return turn.payload;
+      }
+    }
+    return null;
+  }, [turns]);
+
+  const onSubmit = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault();
+    void ask(input);
+  };
+
+  return (
+    <section className="panel collapsible-panel sonar-workbench">
+      <div className="section-head">
+        <h2>Perplexity Sonar Finance Q&A</h2>
+        <div className="section-head-actions">
+          <span>Direct chatbot queries against Sonar for live market intelligence</span>
+          <button className="collapse-toggle" onClick={() => setOpenWhy((v) => !v)}>
+            {openWhy ? "Hide Why This Is Good" : "Why This Is Good"}
+          </button>
+        </div>
+      </div>
+
+      {openWhy ? (
+        <div className="sonar-why">
+          <article>
+            <h3>Why this is good</h3>
+            <ul>
+              <li>Transforms static dashboard review into interactive, analyst-style interrogation of live context.</li>
+              <li>Supports escalation decisions with cited web evidence, not just internal signal math.</li>
+              <li>Improves demo credibility by showing how operators can probe drivers in real time.</li>
+              <li>Keeps risk controls: sentiment score still mapped into the same threshold framework.</li>
+            </ul>
+          </article>
+        </div>
+      ) : null}
+
+      <div className="sonar-grid">
+        <article className="sonar-card">
+          <h3>Suggested Questions for Sonar</h3>
+          <small>Click to ask instantly</small>
+          <div className="sonar-question-list">
+            {SUGGESTED_QUESTIONS.map((question) => (
+              <button key={question} className="sonar-question-btn" onClick={() => void ask(question)} disabled={loading}>
+                {question}
+              </button>
+            ))}
+          </div>
+        </article>
+
+        <article className="sonar-card">
+          <div className="sonar-chat-head">
+            <h3>Chatbot</h3>
+            <label>
+              Recency
+              <select value={recency} onChange={(event) => setRecency(event.target.value)}>
+                <option value="day">day</option>
+                <option value="week">week</option>
+                <option value="month">month</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="sonar-chat-log">
+            {turns.map((turn) => (
+              <div key={turn.id} className={`sonar-turn ${turn.role === "assistant" ? "assistant" : "user"}`}>
+                <strong>{turn.role === "assistant" ? "Sonar" : "You"}</strong>
+                <p>{turn.text}</p>
+
+                {turn.payload ? (
+                  <div className="sonar-result-meta">
+                    <span className={`sonar-pill ${labelFromScore(turn.payload.sentiment_score)}`}>
+                      {turn.payload.sentiment_label.toUpperCase()} {turn.payload.sentiment_score >= 0 ? "+" : ""}
+                      {turn.payload.sentiment_score.toFixed(2)}
+                    </span>
+                    <span className="sonar-model">
+                      model: {turn.payload.model} | recency: {turn.payload.recency}
+                    </span>
+                  </div>
+                ) : null}
+
+                {turn.payload?.key_drivers?.length ? (
+                  <ul className="sonar-driver-list">
+                    {turn.payload.key_drivers.slice(0, 4).map((driver) => (
+                      <li key={driver}>{driver}</li>
+                    ))}
+                  </ul>
+                ) : null}
+
+                {turn.payload?.citations?.length ? (
+                  <div className="sonar-citations">
+                    {turn.payload.citations.slice(0, 4).map((citation) => (
+                      <a key={citation} href={citation} target="_blank" rel="noreferrer">
+                        source
+                      </a>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <form className="sonar-chat-form" onSubmit={onSubmit}>
+            <input
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Ask Sonar about risk drivers, spreads, rates, or market sentiment..."
+            />
+            <button className="btn-strong" type="submit" disabled={loading || input.trim().length < 8}>
+              {loading ? "Asking..." : "Ask Sonar"}
+            </button>
+          </form>
+          {error ? <small className="sonar-error">{error}</small> : null}
+          {latestAnswer?.confidence != null ? (
+            <small className="sonar-footnote">Latest confidence: {(latestAnswer.confidence * 100).toFixed(0)}%</small>
+          ) : null}
+        </article>
+      </div>
+    </section>
+  );
+}

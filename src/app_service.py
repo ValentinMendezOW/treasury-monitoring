@@ -10,6 +10,7 @@ from src.config_loader import ConfigLoader
 from src.escalation.audit import AuditLogger
 from src.escalation.router import EscalationRouter
 from src.ingestion.factory import build_sources
+from src.ingestion.perplexity_finance import PerplexityFinanceSource
 from src.interpretation.agent import InterpretationAgent
 from src.historical.replay import HistoricalReplayBuilder
 from src.models import CycleResult, InterpretationResult, SignalSnapshot
@@ -98,9 +99,10 @@ class TreasurySentinelService:
         self.store = TimeSeriesStore(self.root / "data" / "signal_timeseries.jsonl")
         self.state = SignalStateMachine()
         self.evaluator = ThresholdEvaluator(level_order=level_order)
+        self.data_sources = build_sources()
         self.processor = SignalProcessor(
             signals=self.signals,
-            data_sources=build_sources(),
+            data_sources=self.data_sources,
             store=self.store,
             evaluator=self.evaluator,
             state_machine=self.state,
@@ -516,3 +518,24 @@ class TreasurySentinelService:
         if limit > 0:
             points = points[-limit:]
         return points
+
+    async def query_perplexity_finance(
+        self,
+        query: str,
+        recency: str | None = None,
+    ) -> dict[str, object]:
+        source = self.data_sources.get("perplexity_finance")
+        if not isinstance(source, PerplexityFinanceSource):
+            raise RuntimeError("Perplexity finance source is not configured.")
+
+        result = await source.ask(query=query, recency=recency)
+        self.audit.log(
+            "perplexity_finance_query",
+            {
+                "query": query[:500],
+                "sentiment_label": result.get("sentiment_label"),
+                "sentiment_score": result.get("sentiment_score"),
+                "citations": len(result.get("citations", [])) if isinstance(result.get("citations"), list) else 0,
+            },
+        )
+        return result

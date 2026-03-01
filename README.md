@@ -13,7 +13,9 @@ The system is live as a two-part deployment:
 - Escalation orchestration: enterprise stress level calculation, action routing, and notification cooldown controls.
 - Governance layer: persistent signal history and audit/event logging for traceability.
 - Interpretation agent: crisis-pattern retrieval, contagion mapping, and advisory response drafting.
-- Executive UI: full-width command center with clickable signal matrix, group health, scenario lab, interpretation workbench, revamped history, and collapsible audit/methodology sections.
+- Perplexity integration: Sonar-based finance sentiment source is now wired into live sentiment signals with automatic fallback behavior.
+- Executive UI: full-width command center with clickable signal matrix, group health, scenario lab, interpretation workbench, replay timeline, and collapsible audit/Sonar/methodology sections.
+- Operator workflow enhancement: dedicated Perplexity Sonar Finance Q&A chatbot panel with suggested prompts, citations, and a collapsible rationale section ("Why this is good").
 
 ## API (Operational)
 - `GET /health`
@@ -26,6 +28,12 @@ The system is live as a two-part deployment:
 - `GET /audit-feed`
 - `GET /scenario-templates`
 - `POST /interpret`
+- `POST /historical-replay/build`
+- `GET /historical-replay/meta`
+- `GET /historical-replay/frames`
+- `GET /historical-replay/frame/{frame_index}`
+- `GET /historical-replay/signal/{signal_id}`
+- `POST /perplexity-finance/query`
 
 Note: Root path `/` is not a product page for the API. Use `/health` for liveness and `/docs` for Swagger.
 
@@ -169,6 +177,7 @@ Interpretation is advisory and human-in-the-loop by design:
 - Scenario Lab: prebuilt and custom stress profiles for controlled simulations.
 - Interpretation Workbench: on-demand analysis output and advisory narrative.
 - Audit/Event feed (collapsible): chronological decision trail for operational governance.
+- Perplexity Sonar Finance Q&A (collapsible rationale): clickable related questions plus free-form chatbot queries with citation links and sentiment metadata.
 - Methodology panel (collapsible): in-app plain-language explanation of scoring/escalation behavior.
 
 ### 8) Design Intent vs. PoC Scope

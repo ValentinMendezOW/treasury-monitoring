@@ -114,3 +114,14 @@ export type HistoricalReplaySignalPoint = {
   level: Level;
   action: string;
 };
+
+export type PerplexityFinanceAnswer = {
+  answer: string;
+  sentiment_label: "bullish" | "neutral" | "bearish";
+  sentiment_score: number;
+  confidence: number | null;
+  key_drivers: string[];
+  citations: string[];
+  model: string;
+  recency: string;
+};

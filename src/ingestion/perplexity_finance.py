@@ -196,6 +196,89 @@ class PerplexityFinanceSource(DataSource):
             }
         return payload
 
+    def _normalize_domains(self, domain_filter: str | list[str] | None) -> list[str]:
+        if isinstance(domain_filter, str):
+            return [token.strip() for token in domain_filter.split(",") if token.strip()][:20]
+        if isinstance(domain_filter, list):
+            return [str(token).strip() for token in domain_filter if str(token).strip()][:20]
+        return list(self.default_domain_filter)
+
+    def _build_chat_payload(
+        self,
+        query: str,
+        recency: str | None,
+        domain_filter: str | list[str] | None,
+        use_structured_output: bool,
+    ) -> dict[str, Any]:
+        effective_recency = (recency or self.default_recency).strip() or self.default_recency
+        domains = self._normalize_domains(domain_filter)
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {
+                    "role": "system",
+                    "content": (
+                        "You are Perplexity Finance assistant for treasury risk monitoring. "
+                        "Provide concise, source-grounded analysis and include material drivers."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": query,
+                },
+            ],
+            "temperature": 0.1,
+            "max_tokens": 700,
+            "search_mode": "web",
+            "search_recency_filter": effective_recency,
+            "search_language_filter": ["en"],
+            "return_related_questions": False,
+            "web_search_options": {
+                "search_context_size": "high",
+                "user_location": {
+                    "country": "US",
+                },
+            },
+        }
+        if domains:
+            payload["search_domain_filter"] = domains
+
+        if use_structured_output:
+            payload["response_format"] = {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "finance_chat_answer",
+                    "schema": {
+                        "type": "object",
+                        "additionalProperties": False,
+                        "required": ["answer"],
+                        "properties": {
+                            "answer": {"type": "string"},
+                            "sentiment_label": {
+                                "type": "string",
+                                "enum": ["bullish", "neutral", "bearish"],
+                            },
+                            "sentiment_score": {
+                                "type": "number",
+                                "minimum": -1.0,
+                                "maximum": 1.0,
+                            },
+                            "confidence": {
+                                "type": "number",
+                                "minimum": 0.0,
+                                "maximum": 1.0,
+                            },
+                            "key_drivers": {
+                                "type": "array",
+                                "items": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+            }
+        return payload
+
     async def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
         if not self.api_key:
             raise RuntimeError("Missing PPLX_API_KEY/PERPLEXITY_API_KEY for perplexity_finance source.")
@@ -219,6 +302,96 @@ class PerplexityFinanceSource(DataSource):
                 raise
         plain_payload = self._build_request_payload(signal, use_structured_output=False)
         return await self._post(plain_payload)
+
+    async def _request_chat(
+        self,
+        query: str,
+        recency: str | None = None,
+        domain_filter: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        structured_payload = self._build_chat_payload(
+            query=query,
+            recency=recency,
+            domain_filter=domain_filter,
+            use_structured_output=True,
+        )
+        try:
+            return await self._post(structured_payload)
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code not in {400, 422}:
+                raise
+        plain_payload = self._build_chat_payload(
+            query=query,
+            recency=recency,
+            domain_filter=domain_filter,
+            use_structured_output=False,
+        )
+        return await self._post(plain_payload)
+
+    async def ask(
+        self,
+        query: str,
+        recency: str | None = None,
+        domain_filter: str | list[str] | None = None,
+    ) -> dict[str, Any]:
+        if not query or not query.strip():
+            raise ValueError("Query is required.")
+
+        response = await self._request_chat(query=query.strip(), recency=recency, domain_filter=domain_filter)
+        choices = response.get("choices", [])
+        if not isinstance(choices, list) or not choices:
+            raise ValueError("Perplexity response missing choices.")
+
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message", {}) if isinstance(first, dict) else {}
+        content = str(message.get("content", "")).strip()
+        if not content:
+            raise ValueError("Perplexity response missing message content.")
+
+        payload = self._extract_json_blob(content) or {}
+        answer = str(payload.get("answer") or content).strip()
+
+        score_raw = payload.get("sentiment_score")
+        if _is_finite_number(score_raw):
+            sentiment_score = max(-1.0, min(1.0, float(score_raw)))
+        else:
+            label_for_score = str(payload.get("sentiment_label", "")).strip().lower()
+            if label_for_score in _LABEL_TO_SCORE:
+                sentiment_score = _LABEL_TO_SCORE[label_for_score]
+            else:
+                sentiment_score = self._score_from_text_fallback(content)
+
+        sentiment_label = str(payload.get("sentiment_label", "")).strip().lower()
+        if sentiment_label not in {"bullish", "neutral", "bearish"}:
+            sentiment_label = (
+                "bullish" if sentiment_score > 0.15 else "bearish" if sentiment_score < -0.15 else "neutral"
+            )
+
+        confidence_raw = payload.get("confidence")
+        confidence = float(confidence_raw) if _is_finite_number(confidence_raw) else None
+        if confidence is not None:
+            confidence = max(0.0, min(1.0, confidence))
+
+        key_drivers_raw = payload.get("key_drivers", [])
+        key_drivers = (
+            [str(item).strip() for item in key_drivers_raw if str(item).strip()]
+            if isinstance(key_drivers_raw, list)
+            else []
+        )
+
+        citations_raw = response.get("citations", [])
+        citations = [str(url).strip() for url in citations_raw if str(url).strip()] if isinstance(citations_raw, list) else []
+
+        return {
+            "answer": answer,
+            "sentiment_label": sentiment_label,
+            "sentiment_score": sentiment_score,
+            "confidence": confidence,
+            "key_drivers": key_drivers,
+            "citations": citations[:10],
+            "model": self.model,
+            "recency": (recency or self.default_recency).strip() or self.default_recency,
+        }
 
     async def fetch(self, signal: dict[str, Any]) -> float:
         cache_key = self._cache_key(signal)

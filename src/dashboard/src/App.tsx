@@ -6,6 +6,7 @@ import { GroupHealthBoard } from "./components/GroupHealthBoard";
 import { HistoricalReplayLab } from "./components/HistoricalReplayLab";
 import { HotspotList } from "./components/HotspotList";
 import { MethodologyPanel } from "./components/MethodologyPanel";
+import { PerplexityFinanceWorkbench } from "./components/PerplexityFinanceWorkbench";
 import { ScenarioLab } from "./components/ScenarioLab";
 import { SignalGrid } from "./components/SignalGrid";
 import { SignalHistoryChart } from "./components/SignalHistoryChart";
@@ -431,6 +432,10 @@ export default function App() {
 
       <section className="row-full">
         <AuditFeed events={auditEvents} />
+      </section>
+
+      <section className="row-full">
+        <PerplexityFinanceWorkbench />
       </section>
 
       <section className="row-full">

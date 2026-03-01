@@ -1,3 +1,5 @@
+from typing import Optional, Union, List
+
 import asyncio
 
 from src.ingestion.perplexity_finance import PerplexityFinanceSource
@@ -56,3 +58,42 @@ def test_fetch_uses_cache() -> None:
     assert first == -0.35
     assert second == -0.35
     assert calls["count"] == 1
+
+
+def test_ask_returns_structured_payload() -> None:
+    source = PerplexityFinanceSource(api_key="test-key")
+
+    async def fake_request_chat(
+        query: str,
+        recency: Optional[str] = None,
+        domain_filter: Optional[Union[str, List[str]]] = None,
+    ) -> dict[str, object]:
+        assert "liquidity" in query.lower()
+        assert recency == "day"
+        return {
+            "citations": ["https://example.com/a", "https://example.com/b"],
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"answer":"Funding conditions are stable with mild widening risks.",'
+                            '"sentiment_label":"neutral","sentiment_score":0.05,'
+                            '"confidence":0.64,"key_drivers":["CDS stable","VIX range-bound"]}'
+                        )
+                    }
+                }
+            ],
+        }
+
+    source._request_chat = fake_request_chat  # type: ignore[method-assign]
+
+    result = asyncio.run(
+        source.ask(
+            query="What does current liquidity sentiment imply for CIBC funding spreads?",
+            recency="day",
+        )
+    )
+
+    assert result["sentiment_label"] == "neutral"
+    assert result["sentiment_score"] == 0.05
+    assert result["citations"] == ["https://example.com/a", "https://example.com/b"]
