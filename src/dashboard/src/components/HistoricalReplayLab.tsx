@@ -71,13 +71,21 @@ export function HistoricalReplayLab({
   const activeSignalId = selectedSignalId || availableSignalIds[0] || "";
   const minFrameIndex = frames.length ? frames[0].index : 0;
   const maxFrameIndex = frames.length ? frames[frames.length - 1].index : 0;
-  const chartRows = signalPoints.map((point) => ({
-    index: point.index,
-    timestamp_utc: point.timestamp_utc,
-    value: point.value,
-    change: point.change,
-    severity: levelScore[point.level] ?? 0,
-  }));
+  const chartRows = signalPoints
+    .filter(
+      (point) =>
+        Number.isFinite(point.index) &&
+        Number.isFinite(point.value) &&
+        Number.isFinite(point.change) &&
+        Boolean(point.timestamp_utc),
+    )
+    .map((point) => ({
+      index: point.index,
+      timestamp_utc: point.timestamp_utc,
+      value: point.value,
+      change: point.change,
+      severity: levelScore[point.level] ?? 0,
+    }));
 
   const nonGreenCount =
     selectedFrame && selectedFrame.counts
@@ -225,7 +233,7 @@ export function HistoricalReplayLab({
                 <Area yAxisId="value" type="monotone" dataKey="value" stroke="#2563eb" fill="url(#replayValueArea)" />
                 <Line yAxisId="value" type="monotone" dataKey="change" stroke="#0f766e" dot={false} strokeWidth={2} />
                 <Line yAxisId="severity" type="stepAfter" dataKey="severity" stroke="#be123c" dot={false} strokeWidth={2} />
-                <ReferenceLine x={selectedFrameIndex} stroke="#0f172a" strokeDasharray="3 3" />
+                <ReferenceLine x={selectedFrameIndex} yAxisId="value" stroke="#0f172a" strokeDasharray="3 3" />
               </LineChart>
             </ResponsiveContainer>
           </div>
