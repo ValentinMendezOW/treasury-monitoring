@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AgentPanel } from "./components/AgentPanel";
 import { AuditFeed } from "./components/AuditFeed";
 import { EscalationBanner } from "./components/EscalationBanner";
@@ -64,6 +64,7 @@ export default function App() {
   const [selectedReplayFrameIndex, setSelectedReplayFrameIndex] = useState(0);
   const [buildingReplay, setBuildingReplay] = useState(false);
   const [playingReplay, setPlayingReplay] = useState(false);
+  const cycleRequestInFlightRef = useRef(false);
 
   const signals = dashboard.signals;
 
@@ -166,17 +167,32 @@ export default function App() {
   }
 
   async function runLiveCycle(): Promise<void> {
+    if (cycleRequestInFlightRef.current) {
+      return;
+    }
+    cycleRequestInFlightRef.current = true;
     setRunningCycle(true);
     setError("");
+    let cycleError: string | null = null;
     try {
       await apiPost("/run-cycle", {
         route_notifications: false,
       });
-      await hydrateDashboard();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to run live cycle.");
+      cycleError = err instanceof Error ? err.message : "Failed to run live cycle.";
+    }
+
+    try {
+      await hydrateDashboard();
+      if (cycleError) {
+        setError(`Live cycle request had an issue: ${cycleError}. Showing latest available state.`);
+      }
+    } catch (err) {
+      const hydrateError = err instanceof Error ? err.message : "Failed to refresh dashboard state.";
+      setError(cycleError ? `${cycleError} | ${hydrateError}` : hydrateError);
     } finally {
       setRunningCycle(false);
+      cycleRequestInFlightRef.current = false;
     }
   }
 
@@ -184,6 +200,10 @@ export default function App() {
     if (!selectedTemplateId) {
       return;
     }
+    if (cycleRequestInFlightRef.current) {
+      return;
+    }
+    cycleRequestInFlightRef.current = true;
     setRunningScenario(true);
     setError("");
     try {
@@ -196,10 +216,15 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Failed to run template scenario.");
     } finally {
       setRunningScenario(false);
+      cycleRequestInFlightRef.current = false;
     }
   }
 
   async function runCustomScenario(): Promise<void> {
+    if (cycleRequestInFlightRef.current) {
+      return;
+    }
+    cycleRequestInFlightRef.current = true;
     setRunningScenario(true);
     setError("");
     try {
@@ -212,6 +237,7 @@ export default function App() {
       setError(err instanceof Error ? err.message : "Failed to run custom scenario.");
     } finally {
       setRunningScenario(false);
+      cycleRequestInFlightRef.current = false;
     }
   }
 
@@ -265,7 +291,7 @@ export default function App() {
     void boot();
 
     const timer = window.setInterval(() => {
-      if (!runningScenario && !runningCycle) {
+      if (!cycleRequestInFlightRef.current) {
         void runLiveCycle();
       }
     }, 20000);
