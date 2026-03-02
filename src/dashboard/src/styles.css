@@ -670,7 +670,7 @@ strong {
 
 .replay-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 8px;
   align-items: end;
 }
@@ -685,6 +685,7 @@ strong {
 }
 
 .replay-controls select {
+  width: 100%;
   border: 1px solid #cdd9ea;
   border-radius: 8px;
   padding: 8px;

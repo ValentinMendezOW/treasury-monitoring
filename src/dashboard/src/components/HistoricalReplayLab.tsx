@@ -27,6 +27,7 @@ type Props = {
   demoPresets: HistoricalReplayPreset[];
   selectedDemoPreset: string;
   building: boolean;
+  loadingDemo: boolean;
   playing: boolean;
   meta: HistoricalReplayMeta | null;
   onBuild: () => void;
@@ -55,6 +56,7 @@ export function HistoricalReplayLab({
   demoPresets,
   selectedDemoPreset,
   building,
+  loadingDemo,
   playing,
   meta,
   onBuild,
@@ -90,19 +92,19 @@ export function HistoricalReplayLab({
       </div>
 
       <div className="replay-controls">
-        <button className="btn-strong" disabled={building} onClick={onBuild}>
+        <button className="btn-strong" disabled={building || loadingDemo} onClick={onBuild}>
           {building ? "Building Replay..." : frames.length ? "Refresh Historical Replay" : "Build Historical Replay"}
         </button>
-        <button className="btn-muted" disabled={building || !demoPresets.length} onClick={onLoadDemo}>
-          {building ? "Loading..." : "Load Demo Preset"}
+        <button className="btn-muted" disabled={building || loadingDemo || !demoPresets.length} onClick={onLoadDemo}>
+          {loadingDemo ? "Loading Demo..." : "Load Demo Preset"}
         </button>
-        <button className="btn-muted" disabled={!frames.length} onClick={onTogglePlay}>
+        <button className="btn-muted" disabled={!frames.length || building || loadingDemo} onClick={onTogglePlay}>
           {playing ? "Pause" : "Play"}
         </button>
-        <button className="btn-muted" disabled={!frames.length} onClick={() => onStep(-1)}>
+        <button className="btn-muted" disabled={!frames.length || building || loadingDemo} onClick={() => onStep(-1)}>
           Step Back
         </button>
-        <button className="btn-muted" disabled={!frames.length} onClick={() => onStep(1)}>
+        <button className="btn-muted" disabled={!frames.length || building || loadingDemo} onClick={() => onStep(1)}>
           Step Forward
         </button>
         <label>
@@ -110,7 +112,7 @@ export function HistoricalReplayLab({
           <select
             value={activeSignalId}
             onChange={(event) => onSelectSignal(event.target.value)}
-            disabled={!availableSignalIds.length}
+            disabled={!availableSignalIds.length || building || loadingDemo}
           >
             {availableSignalIds.map((signalId) => (
               <option key={signalId} value={signalId}>
@@ -124,7 +126,7 @@ export function HistoricalReplayLab({
           <select
             value={selectedDemoPreset}
             onChange={(event) => onSelectDemoPreset(event.target.value)}
-            disabled={!demoPresets.length || building}
+            disabled={!demoPresets.length || building || loadingDemo}
           >
             {demoPresets.map((preset) => (
               <option key={preset.id} value={preset.id}>
@@ -135,9 +137,11 @@ export function HistoricalReplayLab({
         </label>
       </div>
 
-      {building ? (
+      {building || loadingDemo ? (
         <p className="collapsed-hint">
-          Building replay from Yahoo/FRED time series. On cold backend start this can take up to a few minutes.
+          {loadingDemo
+            ? "Loading synthetic demo replay preset in the backend."
+            : "Building replay dataset in the backend. On cold start this can take up to a few minutes."}
         </p>
       ) : null}
 
@@ -256,8 +260,8 @@ export function HistoricalReplayLab({
         </>
       ) : (
         <p className="collapsed-hint">
-          Build replay to fetch free historical market series (Yahoo + FRED), generate signal history, and step through
-          threshold/escalation behavior.
+          Load Demo Preset for instant prebuilt historical paths, or build replay from market feeds to generate signal
+          history and step through threshold/escalation behavior.
         </p>
       )}
     </section>

@@ -66,6 +66,7 @@ export default function App() {
   const [selectedReplayPreset, setSelectedReplayPreset] = useState("stable_drift");
   const [selectedReplayFrameIndex, setSelectedReplayFrameIndex] = useState(0);
   const [buildingReplay, setBuildingReplay] = useState(false);
+  const [loadingReplayDemo, setLoadingReplayDemo] = useState(false);
   const [playingReplay, setPlayingReplay] = useState(false);
   const cycleRequestInFlightRef = useRef(false);
   const replayBuildInFlightRef = useRef(false);
@@ -147,7 +148,7 @@ export default function App() {
       return;
     }
     replayBuildInFlightRef.current = true;
-    setBuildingReplay(true);
+    setLoadingReplayDemo(true);
     setError("");
     setPlayingReplay(false);
     try {
@@ -163,7 +164,7 @@ export default function App() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load demo replay.");
     } finally {
-      setBuildingReplay(false);
+      setLoadingReplayDemo(false);
       replayBuildInFlightRef.current = false;
     }
   }
@@ -480,6 +481,7 @@ export default function App() {
           demoPresets={replayPresets}
           selectedDemoPreset={selectedReplayPreset}
           building={buildingReplay}
+          loadingDemo={loadingReplayDemo}
           playing={playingReplay}
           meta={replayMeta}
           onBuild={() => {

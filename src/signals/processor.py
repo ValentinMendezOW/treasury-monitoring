@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import os
 from statistics import mean
 from typing import Any
 
@@ -25,10 +26,16 @@ class SignalProcessor:
         self.store = store
         self.evaluator = evaluator
         self.state_machine = state_machine
+        self.enable_perplexity_ingestion = str(
+            os.getenv("ENABLE_PERPLEXITY_SIGNAL_INGESTION", "0")
+        ).strip().lower() in {"1", "true", "yes", "on"}
 
     async def _fetch_with_fallback(self, signal: dict[str, Any]) -> tuple[float, str]:
         source_name = signal.get("source", "bloomberg")
         fallback_name = signal.get("fallback_source")
+        if source_name == "perplexity_finance" and not self.enable_perplexity_ingestion and fallback_name:
+            source_name = str(fallback_name)
+
         source = self.data_sources[source_name]
         try:
             return await source.fetch(signal), source_name
