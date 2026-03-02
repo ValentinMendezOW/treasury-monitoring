@@ -21,7 +21,14 @@ class RunCycleRequest(BaseModel):
 class BuildHistoricalReplayRequest(BaseModel):
     days: int = Field(default=260, ge=30, le=1500)
     refresh_market_data: bool = False
+    prefer_synthetic: bool = True
+    synthetic_preset: str = Field(default="stable_drift", min_length=1, max_length=80)
     dump_path: str | None = None
+
+
+class LoadDemoReplayRequest(BaseModel):
+    preset_id: str = Field(min_length=1, max_length=80)
+    days: int = Field(default=260, ge=30, le=1500)
 
 
 class PerplexityFinanceHistoryTurn(BaseModel):
@@ -122,7 +129,30 @@ async def build_historical_replay(
         return await service.build_historical_replay(
             days=request.days,
             refresh_market_data=request.refresh_market_data,
+            prefer_synthetic=request.prefer_synthetic,
+            synthetic_preset=request.synthetic_preset,
             dump_path=request.dump_path,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/historical-replay/demo-presets")
+def get_historical_replay_demo_presets(
+    service: TreasurySentinelService = Depends(get_service),
+) -> list[dict[str, object]]:
+    return service.historical_replay_demo_presets()
+
+
+@router.post("/historical-replay/load-demo")
+async def load_historical_replay_demo(
+    request: LoadDemoReplayRequest,
+    service: TreasurySentinelService = Depends(get_service),
+) -> dict[str, object]:
+    try:
+        return await service.load_demo_replay(
+            preset_id=request.preset_id,
+            days=request.days,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

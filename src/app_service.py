@@ -12,7 +12,7 @@ from src.escalation.router import EscalationRouter
 from src.ingestion.factory import build_sources
 from src.ingestion.perplexity_finance import PerplexityFinanceSource
 from src.interpretation.agent import InterpretationAgent
-from src.historical.replay import HistoricalReplayBuilder
+from src.historical.replay import HistoricalReplayBuilder, SYNTHETIC_REPLAY_PRESETS
 from src.models import CycleResult, InterpretationResult, SignalSnapshot
 from src.signals.processor import SignalProcessor
 from src.signals.registry import SignalRegistry
@@ -407,10 +407,16 @@ class TreasurySentinelService:
     def audit_feed(self, limit: int = 200, event_type: str | None = None) -> list[dict[str, object]]:
         return self.audit.recent(limit=limit, event_type=event_type)
 
-    def interpret(self, signal_id: str | None = None) -> InterpretationResult:
+    async def interpret(self, signal_id: str | None = None) -> InterpretationResult:
         snapshots = self.latest_signals()
         if not snapshots:
-            raise ValueError("No signals available. Run at least one cycle first.")
+            seed_cycle = await self.run_cycle(
+                route_notifications=False,
+                cycle_context={"mode": "interpret_seed"},
+            )
+            snapshots = list(seed_cycle.snapshots)
+            if not snapshots:
+                raise ValueError("No signals available after seeding cycle.")
 
         trigger: SignalSnapshot | None = None
         if signal_id:
@@ -419,11 +425,11 @@ class TreasurySentinelService:
                     trigger = s
                     break
             if trigger is None:
-                raise ValueError(f"Signal {signal_id} not found.")
+                trigger = self._top_trigger(snapshots)
         else:
             trigger = self._top_trigger(snapshots)
-            if trigger is None:
-                trigger = max(snapshots, key=lambda s: abs(s.change))
+        if trigger is None:
+            trigger = max(snapshots, key=lambda s: abs(s.change))
 
         tier = self.escalation_status()["escalation_level"]
         return self.agent.analyze(trigger, snapshots, str(tier))
@@ -433,7 +439,12 @@ class TreasurySentinelService:
         days: int = 260,
         refresh_market_data: bool = False,
         dump_path: str | None = None,
+        prefer_synthetic: bool = True,
+        synthetic_preset: str = "stable_drift",
     ) -> dict[str, object]:
+        if synthetic_preset not in SYNTHETIC_REPLAY_PRESETS:
+            synthetic_preset = "stable_drift"
+
         resolved_dump_path: Path | None = None
         if dump_path:
             candidate = Path(dump_path)
@@ -449,6 +460,8 @@ class TreasurySentinelService:
             days=days,
             refresh_market_data=refresh_market_data,
             dump_path=resolved_dump_path,
+            prefer_synthetic=prefer_synthetic,
+            synthetic_preset=synthetic_preset,
         )
         self._historical_replay = dataset
         metadata = dict(dataset.get("metadata", {}))
@@ -459,15 +472,37 @@ class TreasurySentinelService:
                 "start_timestamp_utc": metadata.get("start_timestamp_utc"),
                 "end_timestamp_utc": metadata.get("end_timestamp_utc"),
                 "market_data_source": metadata.get("market_data_source"),
+                "synthetic_preset": metadata.get("synthetic_preset"),
             },
         )
         return metadata
+
+    async def load_demo_replay(self, preset_id: str, days: int = 260) -> dict[str, object]:
+        if preset_id not in SYNTHETIC_REPLAY_PRESETS:
+            raise ValueError(f"Unknown replay demo preset: {preset_id}")
+        return await self.build_historical_replay(
+            days=days,
+            refresh_market_data=False,
+            prefer_synthetic=True,
+            synthetic_preset=preset_id,
+        )
+
+    def historical_replay_demo_presets(self) -> list[dict[str, object]]:
+        return [
+            {
+                "id": preset_id,
+                "name": str(meta.get("name", preset_id)),
+                "description": str(meta.get("description", "")),
+            }
+            for preset_id, meta in SYNTHETIC_REPLAY_PRESETS.items()
+        ]
 
     def historical_replay_metadata(self) -> dict[str, object]:
         meta = dict(self._historical_replay.get("metadata", {}))
         return {
             "built_at_utc": str(meta.get("built_at_utc", "")),
             "market_data_source": str(meta.get("market_data_source", "")),
+            "synthetic_preset": str(meta.get("synthetic_preset", "")),
             "market_dump_path": str(meta.get("market_dump_path", "")),
             "frames": int(meta.get("frames", 0) or 0),
             "start_timestamp_utc": str(meta.get("start_timestamp_utc", "")),

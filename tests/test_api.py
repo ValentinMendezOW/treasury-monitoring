@@ -67,3 +67,32 @@ def test_perplexity_query_gracefully_falls_back_when_key_missing() -> None:
     assert "sentiment_score" in payload
     if payload.get("model") == "fallback-local":
         assert "configuration_hint" in payload
+
+
+def test_interpret_bootstraps_when_no_prior_cycle() -> None:
+    client = TestClient(app)
+    response = client.post("/interpret", json={})
+    assert response.status_code == 200
+    payload = response.json()
+    assert "situation_assessment" in payload
+    assert "historical_parallels" in payload
+
+
+def test_load_demo_replay_and_read_meta() -> None:
+    client = TestClient(app)
+
+    presets = client.get("/historical-replay/demo-presets")
+    assert presets.status_code == 200
+    preset_payload = presets.json()
+    assert isinstance(preset_payload, list)
+    assert preset_payload
+    preset_id = preset_payload[0]["id"]
+
+    build = client.post(
+        "/historical-replay/load-demo",
+        json={"preset_id": preset_id, "days": 80},
+    )
+    assert build.status_code == 200
+    meta = build.json()
+    assert meta.get("frames", 0) >= 30
+    assert str(meta.get("market_data_source", "")).startswith("synthetic::")

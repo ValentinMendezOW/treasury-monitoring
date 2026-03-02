@@ -11,7 +11,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import type { HistoricalReplayFrame, HistoricalReplayMeta, HistoricalReplaySignalPoint } from "../types";
+import type {
+  HistoricalReplayFrame,
+  HistoricalReplayMeta,
+  HistoricalReplayPreset,
+  HistoricalReplaySignalPoint,
+} from "../types";
 
 type Props = {
   frames: HistoricalReplayFrame[];
@@ -19,14 +24,18 @@ type Props = {
   selectedFrameIndex: number;
   selectedSignalId: string;
   availableSignalIds: string[];
+  demoPresets: HistoricalReplayPreset[];
+  selectedDemoPreset: string;
   building: boolean;
   playing: boolean;
   meta: HistoricalReplayMeta | null;
   onBuild: () => void;
+  onLoadDemo: () => void;
   onTogglePlay: () => void;
   onStep: (delta: number) => void;
   onSelectFrame: (index: number) => void;
   onSelectSignal: (signalId: string) => void;
+  onSelectDemoPreset: (presetId: string) => void;
 };
 
 const levelScore: Record<string, number> = {
@@ -43,14 +52,18 @@ export function HistoricalReplayLab({
   selectedFrameIndex,
   selectedSignalId,
   availableSignalIds,
+  demoPresets,
+  selectedDemoPreset,
   building,
   playing,
   meta,
   onBuild,
+  onLoadDemo,
   onTogglePlay,
   onStep,
   onSelectFrame,
   onSelectSignal,
+  onSelectDemoPreset,
 }: Props) {
   const selectedFrame = frames.find((frame) => frame.index === selectedFrameIndex) ?? null;
   const activeSignalId = selectedSignalId || availableSignalIds[0] || "";
@@ -80,6 +93,9 @@ export function HistoricalReplayLab({
         <button className="btn-strong" disabled={building} onClick={onBuild}>
           {building ? "Building Replay..." : frames.length ? "Refresh Historical Replay" : "Build Historical Replay"}
         </button>
+        <button className="btn-muted" disabled={building || !demoPresets.length} onClick={onLoadDemo}>
+          {building ? "Loading..." : "Load Demo Preset"}
+        </button>
         <button className="btn-muted" disabled={!frames.length} onClick={onTogglePlay}>
           {playing ? "Pause" : "Play"}
         </button>
@@ -99,6 +115,20 @@ export function HistoricalReplayLab({
             {availableSignalIds.map((signalId) => (
               <option key={signalId} value={signalId}>
                 {signalId}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          Demo Preset
+          <select
+            value={selectedDemoPreset}
+            onChange={(event) => onSelectDemoPreset(event.target.value)}
+            disabled={!demoPresets.length || building}
+          >
+            {demoPresets.map((preset) => (
+              <option key={preset.id} value={preset.id}>
+                {preset.name}
               </option>
             ))}
           </select>
@@ -150,7 +180,10 @@ export function HistoricalReplayLab({
             <article>
               <small>Data Source</small>
               <strong>{meta?.market_data_source ?? "-"}</strong>
-              <span>{meta?.built_at_utc ? `Built ${new Date(meta.built_at_utc).toLocaleString()}` : ""}</span>
+              <span>
+                {meta?.synthetic_preset ? `Preset ${meta.synthetic_preset} • ` : ""}
+                {meta?.built_at_utc ? `Built ${new Date(meta.built_at_utc).toLocaleString()}` : ""}
+              </span>
             </article>
           </div>
 

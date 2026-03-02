@@ -17,6 +17,7 @@ import type {
   DashboardState,
   HistoricalReplayFrame,
   HistoricalReplayMeta,
+  HistoricalReplayPreset,
   HistoricalReplaySignalPoint,
   InterpretationResult,
   ScenarioTemplate,
@@ -61,6 +62,8 @@ export default function App() {
   const [replayFrames, setReplayFrames] = useState<HistoricalReplayFrame[]>([]);
   const [replayMeta, setReplayMeta] = useState<HistoricalReplayMeta | null>(null);
   const [replaySignalPoints, setReplaySignalPoints] = useState<HistoricalReplaySignalPoint[]>([]);
+  const [replayPresets, setReplayPresets] = useState<HistoricalReplayPreset[]>([]);
+  const [selectedReplayPreset, setSelectedReplayPreset] = useState("stable_drift");
   const [selectedReplayFrameIndex, setSelectedReplayFrameIndex] = useState(0);
   const [buildingReplay, setBuildingReplay] = useState(false);
   const [playingReplay, setPlayingReplay] = useState(false);
@@ -102,7 +105,7 @@ export default function App() {
     setReplaySignalPoints(points);
   }
 
-  async function hydrateReplay(): Promise<void> {
+  async function hydrateReplay(): Promise<number> {
     const [meta, frames] = await Promise.all([
       apiGet<HistoricalReplayMeta>("/historical-replay/meta"),
       apiGet<HistoricalReplayFrame[]>("/historical-replay/frames?limit=500"),
@@ -113,7 +116,7 @@ export default function App() {
     if (!frames.length) {
       setReplaySignalPoints([]);
       setSelectedReplayFrameIndex(0);
-      return;
+      return 0;
     }
 
     const lastIndex = frames[frames.length - 1]?.index ?? 0;
@@ -128,6 +131,41 @@ export default function App() {
       }
       await fetchReplaySignal(fallbackSignal);
     }
+    return frames.length;
+  }
+
+  async function loadReplayPresets(): Promise<void> {
+    const presets = await apiGet<HistoricalReplayPreset[]>("/historical-replay/demo-presets");
+    setReplayPresets(presets);
+    if (presets.length && !presets.some((preset) => preset.id === selectedReplayPreset)) {
+      setSelectedReplayPreset(presets[0].id);
+    }
+  }
+
+  async function loadDemoReplay(): Promise<void> {
+    if (replayBuildInFlightRef.current || cycleRequestInFlightRef.current) {
+      return;
+    }
+    replayBuildInFlightRef.current = true;
+    setBuildingReplay(true);
+    setError("");
+    setPlayingReplay(false);
+    try {
+      await apiPost(
+        "/historical-replay/load-demo",
+        {
+          preset_id: selectedReplayPreset,
+          days: 260,
+        },
+        { timeoutMs: 90000, retries: 2 },
+      );
+      await hydrateReplay();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load demo replay.");
+    } finally {
+      setBuildingReplay(false);
+      replayBuildInFlightRef.current = false;
+    }
   }
 
   async function buildReplay(): Promise<void> {
@@ -139,10 +177,16 @@ export default function App() {
     setError("");
     setPlayingReplay(false);
     try {
-      await apiPost("/historical-replay/build", {
-        days: 260,
-        refresh_market_data: true,
-      }, { timeoutMs: 240000, retries: 1 });
+      await apiPost(
+        "/historical-replay/build",
+        {
+          days: 260,
+          refresh_market_data: false,
+          prefer_synthetic: true,
+          synthetic_preset: selectedReplayPreset,
+        },
+        { timeoutMs: 120000, retries: 2 },
+      );
       await hydrateReplay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to build historical replay.");
@@ -184,7 +228,7 @@ export default function App() {
     try {
       await apiPost("/run-cycle", {
         route_notifications: false,
-      });
+      }, { timeoutMs: 90000, retries: 2 });
     } catch (err) {
       cycleError = err instanceof Error ? err.message : "Failed to run live cycle.";
     }
@@ -217,7 +261,7 @@ export default function App() {
       await apiPost("/run-cycle", {
         route_notifications: false,
         scenario_id: selectedTemplateId,
-      });
+      }, { timeoutMs: 90000, retries: 2 });
       await hydrateDashboard();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run template scenario.");
@@ -238,7 +282,7 @@ export default function App() {
       await apiPost("/run-cycle", {
         route_notifications: false,
         overrides: customOverrides,
-      });
+      }, { timeoutMs: 90000, retries: 2 });
       await hydrateDashboard();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run custom scenario.");
@@ -254,7 +298,7 @@ export default function App() {
     try {
       const result = await apiPost<InterpretationResult>("/interpret", {
         signal_id: selectedSignalId || null,
-      });
+      }, { timeoutMs: 90000, retries: 2 });
       setAgentResult(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run interpretation agent.");
@@ -284,14 +328,22 @@ export default function App() {
         const templates = await apiGet<ScenarioTemplate[]>("/scenario-templates");
         setScenarioTemplates(templates);
         setSelectedTemplateId(templates[0]?.id ?? "");
+        await loadReplayPresets();
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load scenario templates.");
       }
       await runLiveCycle();
       try {
-        await hydrateReplay();
+        const frames = await hydrateReplay();
+        if (!frames) {
+          await loadDemoReplay();
+        }
       } catch {
-        // Replay is optional for first-load.
+        try {
+          await loadDemoReplay();
+        } catch {
+          // Replay is optional for first-load.
+        }
       }
     };
 
@@ -425,11 +477,16 @@ export default function App() {
               ? dashboard.signals.map((signal) => signal.signal_id)
               : (replayMeta?.signals ?? [])
           }
+          demoPresets={replayPresets}
+          selectedDemoPreset={selectedReplayPreset}
           building={buildingReplay}
           playing={playingReplay}
           meta={replayMeta}
           onBuild={() => {
             void buildReplay();
+          }}
+          onLoadDemo={() => {
+            void loadDemoReplay();
           }}
           onTogglePlay={() => setPlayingReplay((prev) => !prev)}
           onStep={(delta) => {
@@ -450,6 +507,7 @@ export default function App() {
           onSelectSignal={(signalId) => {
             void onSelectSignal(signalId);
           }}
+          onSelectDemoPreset={setSelectedReplayPreset}
         />
       </section>
 

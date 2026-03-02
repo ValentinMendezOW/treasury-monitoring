@@ -25,6 +25,27 @@ LEVEL_WEIGHT = {
     "black": 4,
 }
 
+SYNTHETIC_REPLAY_PRESETS: dict[str, dict[str, float | str]] = {
+    "stable_drift": {
+        "name": "Stable Drift",
+        "description": "Low-volatility baseline with mild credit drift.",
+        "stress_bias": 0.9,
+        "volatility": 0.8,
+    },
+    "credit_stress_wave": {
+        "name": "Credit Stress Wave",
+        "description": "Sustained credit widening and elevated macro stress.",
+        "stress_bias": 2.2,
+        "volatility": 1.35,
+    },
+    "funding_squeeze": {
+        "name": "Funding Squeeze",
+        "description": "Acute liquidity shock with FX/rates dislocation.",
+        "stress_bias": 3.1,
+        "volatility": 1.95,
+    },
+}
+
 
 def _pct_change(current: float, previous: float | None) -> float:
     if previous in {None, 0.0}:
@@ -202,6 +223,62 @@ class HistoricalReplayBuilder:
             )
         return rows
 
+    def _build_synthetic_market_dump(self, days: int, preset_id: str = "stable_drift") -> dict[str, Any]:
+        preset = SYNTHETIC_REPLAY_PRESETS.get(preset_id) or SYNTHETIC_REPLAY_PRESETS["stable_drift"]
+        stress_bias = float(preset.get("stress_bias", 1.0))
+        volatility = float(preset.get("volatility", 1.0))
+
+        now = datetime.now(timezone.utc).date()
+        cm: list[dict[str, float | str]] = []
+        vix: list[dict[str, float | str]] = []
+        usdcad: list[dict[str, float | str]] = []
+        eurcad: list[dict[str, float | str]] = []
+        sofr: list[dict[str, float | str]] = []
+
+        for idx in range(days):
+            day = now - timedelta(days=(days - idx))
+            t = idx / max(days, 1)
+
+            cyc_fast = math.sin(idx / 6.0) * volatility
+            cyc_slow = math.cos(idx / 17.0) * volatility
+            stress = max(0.0, stress_bias + cyc_fast * 0.7 + cyc_slow * 0.45)
+
+            cm_value = 58.0 + (t * 2.6) - (stress * 1.9) + math.sin(idx / 13.0) * 1.1
+            vix_value = 16.5 + (stress * 4.9) + max(0.0, math.sin(idx / 4.0)) * 1.8
+            usdcad_value = 1.325 + (stress * 0.018) + math.cos(idx / 11.0) * 0.003
+            eurcad_value = 1.46 + (stress * 0.013) + math.sin(idx / 10.0) * 0.0035
+            sofr_value = 4.7 + (stress * 0.16) + math.sin(idx / 20.0) * 0.05
+
+            cm.append({"date": day.isoformat(), "value": round(max(22.0, cm_value), 6)})
+            vix.append({"date": day.isoformat(), "value": round(max(10.0, vix_value), 6)})
+            usdcad.append({"date": day.isoformat(), "value": round(max(1.05, usdcad_value), 6)})
+            eurcad.append({"date": day.isoformat(), "value": round(max(1.1, eurcad_value), 6)})
+            sofr.append({"date": day.isoformat(), "value": round(max(0.1, sofr_value), 6)})
+
+        return {
+            "metadata": {
+                "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+                "days_requested": days,
+                "source": f"synthetic::{preset_id}",
+                "preset_id": preset_id,
+                "preset_name": str(preset.get("name", "Synthetic")),
+                "coverage": {
+                    "cm_to": len(cm),
+                    "vix": len(vix),
+                    "usdcad": len(usdcad),
+                    "eurcad": len(eurcad),
+                    "sofr": len(sofr),
+                },
+            },
+            "series": {
+                "cm_to": cm,
+                "vix": vix,
+                "usdcad": usdcad,
+                "eurcad": eurcad,
+                "sofr": sofr,
+            },
+        }
+
     def _timeline_overrides(self, dump: dict[str, Any], days: int) -> list[dict[str, Any]]:
         series = dump.get("series", {})
 
@@ -314,6 +391,8 @@ class HistoricalReplayBuilder:
         days: int = 260,
         refresh_market_data: bool = False,
         dump_path: Path | None = None,
+        prefer_synthetic: bool = False,
+        synthetic_preset: str = "stable_drift",
     ) -> dict[str, Any]:
         data_dir = self.root / "data"
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -321,11 +400,18 @@ class HistoricalReplayBuilder:
         replay_path = data_dir / "historical_replay.json"
 
         market_dump: dict[str, Any]
-        if not refresh_market_data and resolved_dump_path.exists():
+        if not refresh_market_data and resolved_dump_path.exists() and not prefer_synthetic:
             with resolved_dump_path.open("r", encoding="utf-8") as f:
                 market_dump = json.load(f)
+        elif prefer_synthetic:
+            market_dump = self._build_synthetic_market_dump(days=days, preset_id=synthetic_preset)
+            with resolved_dump_path.open("w", encoding="utf-8") as f:
+                json.dump(market_dump, f, ensure_ascii=True, indent=2)
         else:
-            market_dump = await self.fetch_market_dump(days=days)
+            try:
+                market_dump = await self.fetch_market_dump(days=days)
+            except Exception:
+                market_dump = self._build_synthetic_market_dump(days=days, preset_id=synthetic_preset)
             with resolved_dump_path.open("w", encoding="utf-8") as f:
                 json.dump(market_dump, f, ensure_ascii=True, indent=2)
 
@@ -402,6 +488,7 @@ class HistoricalReplayBuilder:
             "metadata": {
                 "built_at_utc": datetime.now(timezone.utc).isoformat(),
                 "market_data_source": market_dump.get("metadata", {}).get("source", "unknown"),
+                "synthetic_preset": market_dump.get("metadata", {}).get("preset_id"),
                 "market_dump_path": str(resolved_dump_path),
                 "frames": len(frames),
                 "start_timestamp_utc": frames[0]["timestamp_utc"],

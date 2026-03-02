@@ -77,11 +77,18 @@ export type AuditEvent = {
 export type HistoricalReplayMeta = {
   built_at_utc: string;
   market_data_source: string;
+  synthetic_preset?: string;
   market_dump_path: string;
   frames: number;
   start_timestamp_utc: string;
   end_timestamp_utc: string;
   signals: string[];
+};
+
+export type HistoricalReplayPreset = {
+  id: string;
+  name: string;
+  description: string;
 };
 
 export type HistoricalReplayHotspot = {

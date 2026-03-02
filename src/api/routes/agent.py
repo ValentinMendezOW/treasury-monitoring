@@ -15,9 +15,9 @@ class InterpretRequest(BaseModel):
 
 
 @router.post("/interpret")
-def interpret(req: InterpretRequest, service: TreasurySentinelService = Depends(get_service)) -> dict[str, object]:
+async def interpret(req: InterpretRequest, service: TreasurySentinelService = Depends(get_service)) -> dict[str, object]:
     try:
-        result = service.interpret(signal_id=req.signal_id)
+        result = await service.interpret(signal_id=req.signal_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result.model_dump(mode="json")
