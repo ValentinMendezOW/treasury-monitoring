@@ -1,6 +1,6 @@
 import React, { FormEvent, useMemo, useState } from "react";
 import { apiPost } from "../lib/api";
-import type { PerplexityFinanceAnswer } from "../types";
+import type { PerplexityChatHistoryTurn, PerplexityFinanceAnswer } from "../types";
 
 type ChatTurn = {
   id: string;
@@ -37,7 +37,7 @@ export function PerplexityFinanceWorkbench() {
     {
       id: "seed",
       role: "assistant",
-      text: "Ask Perplexity Sonar Finance for live, source-backed market context tied to treasury risk signals.",
+      text: "Ask Perplexity Sonar Finance for live, source-backed market context tied specifically to CIBC treasury risk signals.",
     },
   ]);
 
@@ -46,6 +46,14 @@ export function PerplexityFinanceWorkbench() {
     if (!trimmed || loading) {
       return;
     }
+
+    const history: PerplexityChatHistoryTurn[] = turns
+      .filter((turn) => turn.id !== "seed")
+      .map((turn) => ({
+        role: turn.role,
+        content: turn.text,
+      }))
+      .slice(-12);
 
     const userTurn: ChatTurn = {
       id: `u-${Date.now()}`,
@@ -61,6 +69,7 @@ export function PerplexityFinanceWorkbench() {
       const result = await apiPost<PerplexityFinanceAnswer>("/perplexity-finance/query", {
         query: trimmed,
         recency,
+        history,
       });
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
@@ -105,7 +114,7 @@ export function PerplexityFinanceWorkbench() {
       <div className="section-head">
         <h2>Perplexity Sonar Finance Q&A</h2>
         <div className="section-head-actions">
-          <span>Direct chatbot queries against Sonar for live market intelligence</span>
+          <span>Direct chatbot queries against Sonar for CIBC-specific live market intelligence</span>
           <button className="collapse-toggle" onClick={() => setOpenWhy((v) => !v)}>
             {openWhy ? "Hide Why This Is Good" : "Why This Is Good"}
           </button>

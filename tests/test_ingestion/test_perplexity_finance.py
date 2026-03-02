@@ -67,23 +67,29 @@ def test_ask_returns_structured_payload() -> None:
         query: str,
         recency: Optional[str] = None,
         domain_filter: Optional[Union[str, List[str]]] = None,
-    ) -> dict[str, object]:
+        conversation_history: Optional[List[dict[str, str]]] = None,
+    ) -> tuple[dict[str, object], str]:
         assert "liquidity" in query.lower()
         assert recency == "day"
-        return {
-            "citations": ["https://example.com/a", "https://example.com/b"],
-            "choices": [
-                {
-                    "message": {
-                        "content": (
-                            '{"answer":"Funding conditions are stable with mild widening risks.",'
-                            '"sentiment_label":"neutral","sentiment_score":0.05,'
-                            '"confidence":0.64,"key_drivers":["CDS stable","VIX range-bound"]}'
-                        )
+        assert conversation_history is not None
+        assert len(conversation_history) == 1
+        return (
+            {
+                "citations": ["https://example.com/a", "https://example.com/b"],
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"answer":"Funding conditions are stable with mild widening risks.",'
+                                '"sentiment_label":"neutral","sentiment_score":0.05,'
+                                '"confidence":0.64,"key_drivers":["CDS stable","VIX range-bound"]}'
+                            )
+                        }
                     }
-                }
-            ],
-        }
+                ],
+            },
+            "sonar-reasoning-pro",
+        )
 
     source._request_chat = fake_request_chat  # type: ignore[method-assign]
 
@@ -91,9 +97,34 @@ def test_ask_returns_structured_payload() -> None:
         source.ask(
             query="What does current liquidity sentiment imply for CIBC funding spreads?",
             recency="day",
+            conversation_history=[{"role": "user", "content": "Use CIBC context"}],
         )
     )
 
     assert result["sentiment_label"] == "neutral"
     assert result["sentiment_score"] == 0.05
     assert result["citations"] == ["https://example.com/a", "https://example.com/b"]
+    assert result["model"] == "sonar-reasoning-pro"
+
+
+def test_chat_payload_includes_cibc_context_and_history() -> None:
+    source = PerplexityFinanceSource(api_key="test-key")
+    payload = source._build_chat_payload(
+        query="What changed in CIBC CDS today?",
+        recency="day",
+        domain_filter=None,
+        model="sonar-reasoning-pro",
+        conversation_history=[
+            {"role": "user", "content": "Focus on CIBC treasury implications."},
+            {"role": "assistant", "content": "Understood."},
+        ],
+        use_structured_output=False,
+    )
+
+    assert payload["model"] == "sonar-reasoning-pro"
+    messages = payload["messages"]
+    assert isinstance(messages, list)
+    assert "CIBC Treasury Liquidity Intelligence" in str(messages[0]["content"])
+    assert messages[2]["role"] == "user"
+    assert messages[3]["role"] == "assistant"
+    assert "CIBC" in str(messages[-1]["content"])

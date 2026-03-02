@@ -52,6 +52,12 @@ def test_perplexity_query_gracefully_falls_back_when_key_missing() -> None:
         json={
             "query": "What are the biggest liquidity risk drivers for CIBC right now?",
             "recency": "day",
+            "history": [
+                {
+                    "role": "user",
+                    "content": "Use CIBC context and tie to liquidity risk.",
+                }
+            ],
         },
     )
     assert query.status_code == 200

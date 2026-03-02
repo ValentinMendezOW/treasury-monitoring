@@ -585,13 +585,26 @@ class TreasurySentinelService:
         self,
         query: str,
         recency: str | None = None,
+        history: list[dict[str, str]] | None = None,
     ) -> dict[str, object]:
         source = self.data_sources.get("perplexity_finance")
         if not isinstance(source, PerplexityFinanceSource):
             raise RuntimeError("Perplexity finance source is not configured.")
 
+        sanitized_history: list[dict[str, str]] = []
+        for turn in history or []:
+            role = str(turn.get("role", "")).strip().lower()
+            content = str(turn.get("content", "")).strip()
+            if role not in {"user", "assistant"} or not content:
+                continue
+            sanitized_history.append({"role": role, "content": content[:4000]})
+
         try:
-            result = await source.ask(query=query, recency=recency)
+            result = await source.ask(
+                query=query,
+                recency=recency,
+                conversation_history=sanitized_history,
+            )
         except Exception as exc:
             result = await self._perplexity_query_fallback(
                 query=query,
@@ -603,6 +616,7 @@ class TreasurySentinelService:
                 {
                     "query": query[:500],
                     "reason": str(exc)[:500],
+                    "history_len": len(sanitized_history),
                 },
             )
             return result
@@ -614,6 +628,7 @@ class TreasurySentinelService:
                 "sentiment_label": result.get("sentiment_label"),
                 "sentiment_score": result.get("sentiment_score"),
                 "citations": len(result.get("citations", [])) if isinstance(result.get("citations"), list) else 0,
+                "history_len": len(sanitized_history),
             },
         )
         return result

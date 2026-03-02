@@ -65,6 +65,7 @@ export default function App() {
   const [buildingReplay, setBuildingReplay] = useState(false);
   const [playingReplay, setPlayingReplay] = useState(false);
   const cycleRequestInFlightRef = useRef(false);
+  const replayBuildInFlightRef = useRef(false);
 
   const signals = dashboard.signals;
 
@@ -130,18 +131,24 @@ export default function App() {
   }
 
   async function buildReplay(): Promise<void> {
+    if (replayBuildInFlightRef.current || cycleRequestInFlightRef.current) {
+      return;
+    }
+    replayBuildInFlightRef.current = true;
     setBuildingReplay(true);
     setError("");
+    setPlayingReplay(false);
     try {
       await apiPost("/historical-replay/build", {
         days: 260,
         refresh_market_data: true,
-      });
+      }, { timeoutMs: 240000, retries: 1 });
       await hydrateReplay();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to build historical replay.");
     } finally {
       setBuildingReplay(false);
+      replayBuildInFlightRef.current = false;
     }
   }
 
@@ -167,7 +174,7 @@ export default function App() {
   }
 
   async function runLiveCycle(): Promise<void> {
-    if (cycleRequestInFlightRef.current) {
+    if (cycleRequestInFlightRef.current || replayBuildInFlightRef.current) {
       return;
     }
     cycleRequestInFlightRef.current = true;
@@ -200,7 +207,7 @@ export default function App() {
     if (!selectedTemplateId) {
       return;
     }
-    if (cycleRequestInFlightRef.current) {
+    if (cycleRequestInFlightRef.current || replayBuildInFlightRef.current) {
       return;
     }
     cycleRequestInFlightRef.current = true;
@@ -221,7 +228,7 @@ export default function App() {
   }
 
   async function runCustomScenario(): Promise<void> {
-    if (cycleRequestInFlightRef.current) {
+    if (cycleRequestInFlightRef.current || replayBuildInFlightRef.current) {
       return;
     }
     cycleRequestInFlightRef.current = true;
@@ -291,7 +298,7 @@ export default function App() {
     void boot();
 
     const timer = window.setInterval(() => {
-      if (!cycleRequestInFlightRef.current) {
+      if (!cycleRequestInFlightRef.current && !replayBuildInFlightRef.current) {
         void runLiveCycle();
       }
     }, 20000);

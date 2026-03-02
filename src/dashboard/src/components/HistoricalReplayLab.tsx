@@ -105,6 +105,12 @@ export function HistoricalReplayLab({
         </label>
       </div>
 
+      {building ? (
+        <p className="collapsed-hint">
+          Building replay from Yahoo/FRED time series. On cold backend start this can take up to a few minutes.
+        </p>
+      ) : null}
+
       {frames.length ? (
         <>
           <div className="replay-slider">

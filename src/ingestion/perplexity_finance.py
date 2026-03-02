@@ -34,7 +34,13 @@ class PerplexityFinanceSource(DataSource):
         self.api_key = (api_key if api_key is not None else (key_from_env or "")).strip()
 
         self.api_url = os.getenv("PPLX_FINANCE_API_URL", "https://api.perplexity.ai/chat/completions")
-        self.model = os.getenv("PPLX_FINANCE_MODEL", "sonar-pro")
+        self.model = os.getenv("PPLX_FINANCE_MODEL", "sonar-reasoning-pro")
+        fallback_models_raw = os.getenv("PPLX_FINANCE_MODEL_FALLBACKS", "sonar-pro")
+        self.model_fallbacks = [
+            token.strip()
+            for token in fallback_models_raw.split(",")
+            if token.strip()
+        ][:5]
         self.timeout_seconds = float(os.getenv("PPLX_FINANCE_TIMEOUT_SECONDS", "20"))
         self.cache_ttl_seconds = max(10, int(os.getenv("PPLX_FINANCE_TTL_SECONDS", "300")))
         self.default_recency = os.getenv("PPLX_FINANCE_RECENCY", "day")
@@ -203,31 +209,93 @@ class PerplexityFinanceSource(DataSource):
             return [str(token).strip() for token in domain_filter if str(token).strip()][:20]
         return list(self.default_domain_filter)
 
+    def _chat_model_candidates(self) -> list[str]:
+        out: list[str] = []
+        for model_name in [self.model, *self.model_fallbacks]:
+            candidate = str(model_name).strip()
+            if candidate and candidate not in out:
+                out.append(candidate)
+        if "sonar-pro" not in out:
+            out.append("sonar-pro")
+        return out
+
+    @staticmethod
+    def _is_model_unsupported(exc: httpx.HTTPStatusError) -> bool:
+        if exc.response.status_code not in {400, 404, 422}:
+            return False
+        text = exc.response.text.lower()
+        return (
+            "model" in text
+            and (
+                "not found" in text
+                or "unsupported" in text
+                or "unknown" in text
+                or "invalid" in text
+                or "does not exist" in text
+                or "unavailable" in text
+            )
+        )
+
+    @staticmethod
+    def _sanitize_history_messages(
+        conversation_history: list[dict[str, str]] | None,
+    ) -> list[dict[str, str]]:
+        out: list[dict[str, str]] = []
+        for turn in conversation_history or []:
+            role = str(turn.get("role", "")).strip().lower()
+            content = str(turn.get("content", "")).strip()
+            if role not in {"user", "assistant"}:
+                continue
+            if not content:
+                continue
+            out.append({"role": role, "content": content[:4000]})
+        return out[-12:]
+
     def _build_chat_payload(
         self,
         query: str,
         recency: str | None,
         domain_filter: str | list[str] | None,
+        model: str,
+        conversation_history: list[dict[str, str]] | None,
         use_structured_output: bool,
     ) -> dict[str, Any]:
         effective_recency = (recency or self.default_recency).strip() or self.default_recency
         domains = self._normalize_domains(domain_filter)
+        history_messages = self._sanitize_history_messages(conversation_history)
+
+        messages: list[dict[str, str]] = [
+            {
+                "role": "system",
+                "content": (
+                    "You are Perplexity Sonar Finance Copilot for CIBC Treasury Liquidity Intelligence. "
+                    "Always answer in explicit CIBC context first. "
+                    "Tie analysis to CIBC funding, liquidity, credit-spread, FX, and market-volatility implications. "
+                    "Use sources from web search, be concise, and clearly separate facts from inference."
+                ),
+            },
+            {
+                "role": "system",
+                "content": (
+                    "Conversation may contain follow-up questions. Maintain continuity with previous turns, "
+                    "but correct prior statements when newer evidence conflicts."
+                ),
+            },
+            *history_messages,
+            {
+                "role": "user",
+                "content": (
+                    f"{query}\n\n"
+                    "Return: (1) direct CIBC-focused answer, (2) key market drivers, "
+                    "(3) sentiment classification (bullish/neutral/bearish) with score [-1,1], "
+                    "(4) confidence [0,1]."
+                ),
+            },
+        ]
 
         payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are Perplexity Finance assistant for treasury risk monitoring. "
-                        "Provide concise, source-grounded analysis and include material drivers."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": query,
-                },
-            ],
+            "model": model,
+            "messages": messages,
             "temperature": 0.1,
             "max_tokens": 700,
             "search_mode": "web",
@@ -308,36 +376,65 @@ class PerplexityFinanceSource(DataSource):
         query: str,
         recency: str | None = None,
         domain_filter: str | list[str] | None = None,
-    ) -> dict[str, Any]:
-        structured_payload = self._build_chat_payload(
-            query=query,
-            recency=recency,
-            domain_filter=domain_filter,
-            use_structured_output=True,
-        )
-        try:
-            return await self._post(structured_payload)
-        except httpx.HTTPStatusError as exc:
-            if exc.response.status_code not in {400, 422}:
+        conversation_history: list[dict[str, str]] | None = None,
+    ) -> tuple[dict[str, Any], str]:
+        last_exception: Exception | None = None
+
+        for model_name in self._chat_model_candidates():
+            structured_payload = self._build_chat_payload(
+                query=query,
+                recency=recency,
+                domain_filter=domain_filter,
+                model=model_name,
+                conversation_history=conversation_history,
+                use_structured_output=True,
+            )
+            try:
+                return await self._post(structured_payload), model_name
+            except httpx.HTTPStatusError as exc:
+                if self._is_model_unsupported(exc):
+                    last_exception = exc
+                    continue
+                if exc.response.status_code not in {400, 422}:
+                    raise
+                last_exception = exc
+
+            plain_payload = self._build_chat_payload(
+                query=query,
+                recency=recency,
+                domain_filter=domain_filter,
+                model=model_name,
+                conversation_history=conversation_history,
+                use_structured_output=False,
+            )
+            try:
+                return await self._post(plain_payload), model_name
+            except httpx.HTTPStatusError as exc:
+                if self._is_model_unsupported(exc):
+                    last_exception = exc
+                    continue
                 raise
-        plain_payload = self._build_chat_payload(
-            query=query,
-            recency=recency,
-            domain_filter=domain_filter,
-            use_structured_output=False,
-        )
-        return await self._post(plain_payload)
+
+        if last_exception is not None:
+            raise last_exception
+        raise RuntimeError("Perplexity chat request failed without a response.")
 
     async def ask(
         self,
         query: str,
         recency: str | None = None,
         domain_filter: str | list[str] | None = None,
+        conversation_history: list[dict[str, str]] | None = None,
     ) -> dict[str, Any]:
         if not query or not query.strip():
             raise ValueError("Query is required.")
 
-        response = await self._request_chat(query=query.strip(), recency=recency, domain_filter=domain_filter)
+        response, model_used = await self._request_chat(
+            query=query.strip(),
+            recency=recency,
+            domain_filter=domain_filter,
+            conversation_history=conversation_history,
+        )
         choices = response.get("choices", [])
         if not isinstance(choices, list) or not choices:
             raise ValueError("Perplexity response missing choices.")
@@ -389,7 +486,7 @@ class PerplexityFinanceSource(DataSource):
             "confidence": confidence,
             "key_drivers": key_drivers,
             "citations": citations[:10],
-            "model": self.model,
+            "model": model_used,
             "recency": (recency or self.default_recency).strip() or self.default_recency,
         }
 

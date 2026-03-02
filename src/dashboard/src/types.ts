@@ -128,3 +128,8 @@ export type PerplexityFinanceAnswer = {
   configuration_hint?: string;
   error_reason?: string;
 };
+
+export type PerplexityChatHistoryTurn = {
+  role: "user" | "assistant";
+  content: string;
+};

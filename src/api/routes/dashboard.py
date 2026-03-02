@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 
@@ -22,9 +24,15 @@ class BuildHistoricalReplayRequest(BaseModel):
     dump_path: str | None = None
 
 
+class PerplexityFinanceHistoryTurn(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
 class PerplexityFinanceQueryRequest(BaseModel):
     query: str = Field(min_length=8, max_length=1200)
     recency: str | None = Field(default="day")
+    history: list[PerplexityFinanceHistoryTurn] = Field(default_factory=list, max_length=20)
 
 
 @router.get("/signals")
@@ -162,6 +170,7 @@ async def query_perplexity_finance(
         return await service.query_perplexity_finance(
             query=request.query,
             recency=request.recency,
+            history=[turn.model_dump(mode="json") for turn in request.history],
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

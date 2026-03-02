@@ -17,6 +17,10 @@ export function AgentPanel({ result, running, onRun }: Props) {
         </button>
       </div>
 
+      <p className="collapsed-hint">
+        Current mode uses local retrieval + deterministic templates (no external LLM API key required).
+      </p>
+
       {!result ? (
         <p className="empty-text">Run the agent to generate historical parallels, contagion analysis, and escalation draft email.</p>
       ) : (
