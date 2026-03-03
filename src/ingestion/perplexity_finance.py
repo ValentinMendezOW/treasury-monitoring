@@ -30,7 +30,7 @@ class PerplexityFinanceSource(DataSource):
     name = "perplexity_finance"
 
     def __init__(self, api_key: str | None = None) -> None:
-        key_from_env = os.getenv("PPLX_API_KEY") or os.getenv("PERPLEXITY_API_KEY")
+        key_from_env = self._api_key_from_env()
         self.api_key = (api_key if api_key is not None else (key_from_env or "")).strip()
 
         self.api_url = os.getenv("PPLX_FINANCE_API_URL", "https://api.perplexity.ai/chat/completions")
@@ -49,6 +49,13 @@ class PerplexityFinanceSource(DataSource):
         self.default_domain_filter = [token.strip() for token in raw_domain_filter.split(",") if token.strip()][:20]
 
         self._cache: dict[str, tuple[float, float]] = {}
+
+    @staticmethod
+    def _api_key_from_env() -> str:
+        return (
+            (os.getenv("PPLX_API_KEY") or "")
+            or (os.getenv("PERPLEXITY_API_KEY") or "")
+        ).strip()
 
     @staticmethod
     def _extract_json_blob(content: str) -> dict[str, Any] | None:
@@ -348,6 +355,9 @@ class PerplexityFinanceSource(DataSource):
         return payload
 
     async def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if not self.api_key:
+            # Resolve key lazily as a safety net when process boot order/env propagation is delayed.
+            self.api_key = self._api_key_from_env()
         if not self.api_key:
             raise RuntimeError("Missing PPLX_API_KEY/PERPLEXITY_API_KEY for perplexity_finance source.")
 

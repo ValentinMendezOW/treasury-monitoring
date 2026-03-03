@@ -595,11 +595,26 @@ class TreasurySentinelService:
             else ["Current cycle is predominantly green; no major stressed hotspots detected."]
         )
 
-        answer = (
-            "Perplexity Sonar is not configured on the backend right now, so this response is generated from local "
-            "signal state and fallback sentiment logic. Add PPLX_API_KEY in Render and redeploy to enable live "
-            "Perplexity Finance responses with external citations."
-        )
+        reason_lower = reason.lower()
+        missing_key = "pplx_api_key" in reason_lower or "perplexity_api_key" in reason_lower
+        if missing_key:
+            answer = (
+                "Perplexity Sonar is not configured on the backend right now, so this response is generated from local "
+                "signal state and fallback sentiment logic. Add PPLX_API_KEY in Render and redeploy to enable live "
+                "Perplexity Finance responses with external citations."
+            )
+            configuration_hint = (
+                "Set PPLX_API_KEY in Render environment variables and redeploy the API service."
+            )
+        else:
+            answer = (
+                "Perplexity Sonar is temporarily unavailable, so this response is generated from local signal state "
+                "and fallback sentiment logic to keep the dashboard usable."
+            )
+            configuration_hint = (
+                "Check Render logs for transient upstream errors/timeouts. "
+                "If persistent, verify PPLX_API_KEY validity and model settings."
+            )
 
         return {
             "answer": answer,
@@ -611,7 +626,7 @@ class TreasurySentinelService:
             "model": "fallback-local",
             "recency": (recency or "day"),
             "fallback_mode": True,
-            "configuration_hint": "Set PPLX_API_KEY in Render environment variables and redeploy the API service.",
+            "configuration_hint": configuration_hint,
             "error_reason": reason,
             "query_echo": query[:500],
         }
