@@ -1,23 +1,89 @@
 # Treasury Monitoring Sentinel
 
 ## Executive Summary
-Treasury Monitoring Sentinel is an end-to-end PoC for treasury liquidity surveillance: automated signal ingestion, rule-based severity scoring, escalation routing, and AI-assisted interpretation.
+Treasury Monitoring Sentinel is a live CIBC-focused treasury risk command center that combines:
+- automated market/sentiment signal ingestion,
+- deterministic threshold and escalation logic,
+- historical replay and scenario simulation,
+- interpretation support, and
+- Perplexity Sonar Finance Q&A for market context.
 
-The system is live as a two-part deployment:
-- Frontend on Vercel (React/TypeScript command center)
-- Backend on Render (FastAPI API service)
+Current production topology:
+- Frontend: Vercel (React + TypeScript)
+- Backend: Render (FastAPI)
+
+## Stakeholder Debrief (Executive)
+### Objective
+Deliver a demo-ready treasury monitoring platform that can show real-time risk posture, explain why alerts are firing, and allow operators to test scenarios and historical pathways.
+
+### What Has Been Delivered
+- End-to-end signal pipeline with fallback data sources and derived metrics.
+- Deterministic threshold engine with explicit severity states (`green` -> `black`).
+- Enterprise escalation routing with cooldown suppression and audit logging.
+- Full-width executive UI with clickable matrix, hotspots, group health, history, replay lab, scenario lab, interpretation workbench, Sonar chat, and methodology.
+- Perplexity Sonar integration with conversational context and CIBC-specific query framing.
+- Historical replay capabilities using both free historical market data and preloaded synthetic demo presets.
+
+### Stability and Reliability Improvements
+- Added backend fallback behavior to avoid hard failures when live external sources are unavailable.
+- Added preloaded replay presets for smooth demos without waiting for fresh data pulls.
+- Fixed a production blank-screen regression caused by a chart axis invariant in replay rendering.
+- Hardened replay chart input handling to ignore malformed/non-finite points.
+
+### Current Outcome
+The application is now suitable for stakeholder demos: it loads reliably, supports interactive exploration, and provides multiple paths (live + synthetic) to demonstrate alert behavior over time.
 
 ## Progress So Far
-- Automated signal pipeline: configurable registry, source connectors, fallbacks, and derived metrics.
-- Hardened threshold logic: robust delta normalization, finite-value handling, and deterministic severity mapping (`green` -> `black`).
-- Escalation orchestration: enterprise stress level calculation, action routing, and notification cooldown controls.
-- Governance layer: persistent signal history and audit/event logging for traceability.
-- Interpretation agent: crisis-pattern retrieval, contagion mapping, and advisory response drafting.
-- Perplexity integration: Sonar-based finance sentiment source is now wired into live sentiment signals with automatic fallback behavior.
-- Executive UI: full-width command center with clickable signal matrix, group health, scenario lab, interpretation workbench, replay timeline, and collapsible audit/Sonar/methodology sections.
-- Operator workflow enhancement: dedicated Perplexity Sonar Finance Q&A chatbot panel with suggested prompts, citations, and a collapsible rationale section ("Why this is good").
+- Automated signal registry and ingestion with configurable connectors and source fallback logic.
+- Threshold and delta logic hardening (finite-value guards, normalized movement metrics, deterministic rule matching).
+- Escalation orchestration with tier actions and suppression controls.
+- Persistent signal/audit history for traceability.
+- Interpretation workflow (local retrieval + deterministic advisory generation; no OpenAI key required).
+- Perplexity Sonar Q&A module with suggested prompts, sentiment metadata, citations, and collapsible rationale.
+- Historical Replay Time Machine with play/step controls and demo presets.
 
-## API (Operational)
+## Live Deployment Model
+### Frontend (Vercel)
+- Uses root `vercel.json`
+- Build: `cd src/dashboard && npm install && npm run build`
+- Output: `src/dashboard/dist`
+- Required env var:
+  - `VITE_API_BASE_URL=https://<your-render-api-domain>`
+
+### Backend (Render)
+- Blueprint: `render.yaml`
+- Start command: `uvicorn src.api.main:app --host 0.0.0.0 --port $PORT`
+- Health check: `/health`
+- Required env var:
+  - `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>`
+- Optional but recommended:
+  - `PPLX_API_KEY=<your-perplexity-key>`
+  - `PPLX_FINANCE_MODEL=sonar-pro`
+  - `PPLX_FINANCE_RECENCY=day`
+  - `PPLX_FINANCE_TTL_SECONDS=300`
+  - `NOTIFICATION_COOLDOWN_SECONDS=300`
+
+## Operator Runbook (Redeploy)
+### Render (backend)
+1. Open Render service `treasury-monitoring-api`.
+2. Click `Manual Deploy` -> `Deploy latest commit`.
+3. Wait for `/health` to return `{"status":"ok"}`.
+
+### Vercel (frontend)
+1. Open Vercel project `treasury-monitoring`.
+2. Go to `Deployments`.
+3. Click the latest deployment (or three dots) -> `Redeploy`.
+4. Hard-refresh browser after completion.
+
+## Demo Flow (Recommended)
+1. Run `Run Live Scan` to refresh current state.
+2. Open `Active Hotspots` and click stressed signals.
+3. Review `Signal History` trends and severity line movement.
+4. In `Historical Replay Time Machine`, choose a preset and step through frames.
+5. Use `Interpretation Agent Workbench` to generate advisory output.
+6. Use `Perplexity Sonar Finance Q&A` for cited market context tied to CIBC.
+
+## API Endpoints (Operational)
 - `GET /health`
 - `POST /run-cycle`
 - `GET /dashboard-state`
@@ -29,39 +95,22 @@ The system is live as a two-part deployment:
 - `GET /scenario-templates`
 - `POST /interpret`
 - `POST /historical-replay/build`
+- `POST /historical-replay/load-demo`
+- `GET /historical-replay/demo-presets`
 - `GET /historical-replay/meta`
 - `GET /historical-replay/frames`
 - `GET /historical-replay/frame/{frame_index}`
 - `GET /historical-replay/signal/{signal_id}`
 - `POST /perplexity-finance/query`
 
-Perplexity query behavior:
-- If `PPLX_API_KEY` is configured, responses come from live Sonar with citations.
-- If the key is missing or Sonar call fails, the endpoint returns a graceful local fallback response (no hard 400 for operators).
+Perplexity behavior:
+- If `PPLX_API_KEY` is valid, queries use live Sonar responses with citations.
+- If Sonar is unavailable, backend returns a graceful local fallback response for demo continuity.
 
-Note: Root path `/` is not a product page for the API. Use `/health` for liveness and `/docs` for Swagger.
-
-## Deployment Model
-### Frontend (Vercel)
-- Uses root `vercel.json`
-- Required environment variable:
-  - `VITE_API_BASE_URL=https://<your-render-api-domain>`
-
-### Backend (Render)
-- Blueprint included: `render.yaml`
-- Required CORS setting (must include protocol):
-  - `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>`
-- Optional hardening (if host working directory is not repo root):
-  - `TREASURY_SENTINEL_ROOT=/opt/render/project/src`
-- Optional live sentiment source (Perplexity Sonar):
-  - `PPLX_API_KEY=<your-perplexity-key>`
-  - `PPLX_FINANCE_MODEL=sonar-pro`
-  - `PPLX_FINANCE_RECENCY=day`
-  - `PPLX_FINANCE_TTL_SECONDS=300`
-- Recommended operational setting:
-  - `NOTIFICATION_COOLDOWN_SECONDS=300`
+Note: API root `/` is not a product page. Use `/health` for liveness and `/docs` for Swagger.
 
 ## Quick Start (Local)
+Backend:
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
@@ -76,116 +125,69 @@ npm install
 npm run dev
 ```
 
-## Historical Replay Demo (Free Data)
-For demos, the app can fetch free historical market series and build a step-through replay timeline.
-
-### Option A: Build replay directly via API
+## Historical Replay Data Options
+### Option A: Build via API (free sources)
 ```bash
 curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
   -H "content-type: application/json" \
   -d '{"days":260,"refresh_market_data":true}'
 ```
 
-Then use:
-- `GET /historical-replay/meta`
-- `GET /historical-replay/frames`
-- `GET /historical-replay/signal/{signal_id}`
-- `GET /historical-replay/frame/{frame_index}`
-
 ### Option B: Manual dump workflow
-Fetch and store a reusable dump:
 ```bash
 python scripts/fetch_historical_market_dump.py --days 260 --output data/historical_market_dump.json
 ```
 
-Build replay from the saved dump:
 ```bash
 curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
   -H "content-type: application/json" \
   -d '{"days":260,"refresh_market_data":false,"dump_path":"data/historical_market_dump.json"}'
 ```
 
+## Methodology and What the App Shows
+### Monitoring methodology
+1. Ingest data from configured sources (with fallback paths).
+2. Normalize values and compute deltas/derived signals.
+3. Evaluate per-signal thresholds using predicate logic.
+4. Assign severity/action (`green`, `yellow`, `orange`, `red`, `black`).
+5. Compute enterprise escalation tier and action bundle.
+6. Persist signal + audit history for traceability.
+7. Provide interpretation and Sonar context for decision support.
+
+### Signal domains
+- Credit/funding stress
+- Rates and liquidity conditions
+- FX movement
+- Sentiment and macro context
+
+### Threshold and delta integrity controls
+- Finite-value checks and non-numeric protection.
+- Direction-aware risk scoring (positive/negative/volatility sensitive).
+- Boundary/tolerance protections for stable state transitions.
+- Deterministic severity ordering to avoid ambiguous outcomes.
+
+### Escalation and governance controls
+- Tiered escalation with explicit action mapping.
+- Cooldown suppression to reduce alert fatigue.
+- Full audit feed for cycle-by-cycle explainability.
+
+### UI mapping
+- Hero/KPIs: enterprise status and severity concentration.
+- Signal Matrix + Group Health + Hotspots: triage surface.
+- Signal History + Replay Lab: temporal and trigger analysis.
+- Scenario Lab: controlled stress testing.
+- Interpretation Workbench: advisory narrative.
+- Audit Feed: governance and traceability.
+- Sonar Finance Q&A: cited external context aligned to CIBC.
+- Methodology Panel: in-app control explanation.
+
 ## Repository Structure
-- `src/api` FastAPI endpoints and app wiring
-- `src/ingestion` source connectors and fallback fetchers
-- `src/signals` normalization, computed metrics, persistence
-- `src/thresholds` evaluator and escalation scoring
-- `src/escalation` routing, notifications, audit integration
-- `src/interpretation` retrieval + interpretation logic
-- `src/dashboard` React command center
-- `config` identity, signals, thresholds, escalation configs
-
-## Methodology and App Walkthrough
-This section summarizes the operating methodology implemented from the original design prompt and maps it to what users see in the app.
-
-### 1) End-to-End Monitoring Methodology
-1. Ingest market and sentiment inputs from configured connectors.
-2. Normalize each signal to a comparable numeric representation.
-3. Compute deltas and derived signals (for example peer divergence).
-4. Evaluate each signal against YAML-defined threshold predicates.
-5. Assign color state and per-signal action (`green`, `yellow`, `orange`, `red`, `black`).
-6. Compute enterprise escalation level from multi-signal state.
-7. Route notifications/actions subject to cooldown suppression rules.
-8. Persist time-series and audit records for traceability.
-9. Trigger interpretation workflow for stressed conditions or manual request.
-
-### 2) Signal Taxonomy Implemented
-The platform follows the four-group structure defined in the source prompt:
-- Own credit position indicators (stock stress, CDS, spread widening, peer divergence).
-- Market-wide funding and volatility indicators (for example VIX, SOFR, policy rates).
-- FX stress indicators (major CAD crosses and volatility-style movement checks).
-- Sentiment indicators (negative-score style stress inputs).
-
-The sentiment indicators can be sourced from Perplexity Sonar (with web search + recency filters) when `PPLX_API_KEY` is set, and automatically fall back to the legacy Factiva-style synthetic connector if unavailable.
-
-All signals are config-driven in `config/signals.yaml`, which keeps onboarding and threshold tuning outside core code paths.
-
-### 3) Delta and Threshold Method
-For each signal, the evaluator uses robust normalization before applying thresholds:
-- Finite-value guards: NaN/inf and malformed inputs are filtered before scoring.
-- Direction-aware handling: logic preserves whether rising, falling, or absolute movement is risk-relevant.
-- Tolerance around boundaries: avoids unstable flip-flopping near threshold edges.
-- Predicate-based evaluation: rules such as `*_gt`, `*_lte`, `score_lt`, `abs_change_lte` are interpreted consistently.
-
-This produces deterministic, auditable state transitions and reduces false positives due to noisy or partial input data.
-
-### 4) Multi-Signal Escalation Logic
-The app applies matrix-style enterprise escalation based on aggregate stressed counts:
-- `BAU`: all or effectively all signals green.
-- `ELEVATED`: early clustering of non-green indicators.
-- `HEIGHTENED`: concentrated orange/red states requiring active treasury oversight.
-- `CRISIS`: severe cluster (including black conditions) requiring crisis playbook actions.
-
-The cycle output includes both the current enterprise tier and the playbook-style action bundle for that tier.
-
-### 5) Notification and Audit Methodology
-Escalation messaging is routed through the orchestrator with practical controls:
-- Cooldown/suppression prevents repeated spam on unchanged states.
-- Routing remains deterministic by tier, with optional email/Teams plumbing.
-- Every cycle and escalation decision is recorded in the audit log for after-action review.
-
-### 6) Interpretation Agent Methodology
-Interpretation is advisory and human-in-the-loop by design:
-- Trigger model: activated by stressed conditions or explicit operator call.
-- Retrieval basis: local crisis/regulatory markdown corpus under `knowledge_base/`.
-- Output pattern: situation assessment, historical parallel candidates, contagion paths, and defensive options.
-- Governance guardrails: no autonomous execution; outputs are recommendations for treasury decision-makers.
-
-### 7) What the App Shows (Panel-by-Panel)
-- Top command header: current enterprise stress context, critical counts, and run controls.
-- KPI strip: signal totals and severity concentration snapshot.
-- Signal matrix: per-signal current value, delta, state, and action.
-- Cross-market group health: grouped stress lens for contagion-aware monitoring.
-- Hotspots: most stressed or fastest-moving indicators surfaced for triage.
-- Signal history: time-series view for trend confirmation and threshold-crossing context.
-- Scenario Lab: prebuilt and custom stress profiles for controlled simulations.
-- Interpretation Workbench: on-demand analysis output and advisory narrative.
-- Audit/Event feed (collapsible): chronological decision trail for operational governance.
-- Perplexity Sonar Finance Q&A (collapsible rationale): clickable related questions plus free-form chatbot queries with citation links and sentiment metadata.
-- Methodology panel (collapsible): in-app plain-language explanation of scoring/escalation behavior.
-
-### 8) Design Intent vs. PoC Scope
-The current build is intentionally production-oriented but still PoC-scoped:
-- Uses connector fallbacks where commercial feeds are unavailable.
-- Uses file-backed persistence in this stage (`data/*.jsonl`) for portability and quick deployment.
-- Exposes clean API seams so storage/backing services can be upgraded without UI contract changes.
+- `src/api` FastAPI routes and app wiring
+- `src/ingestion` data connectors and external integrations
+- `src/signals` normalization, state, and time-series persistence
+- `src/thresholds` threshold evaluator and escalation inputs
+- `src/escalation` routing, notifications, audit plumbing
+- `src/interpretation` retrieval/advisory logic
+- `src/historical` replay builder and presets
+- `src/dashboard` React frontend
+- `config` signal and threshold configuration
