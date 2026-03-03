@@ -1,4 +1,4 @@
-import React, { FormEvent, useMemo, useState } from "react";
+import React, { FormEvent, ReactNode, useMemo, useState } from "react";
 import { apiPost } from "../lib/api";
 import type { PerplexityChatHistoryTurn, PerplexityFinanceAnswer } from "../types";
 
@@ -25,6 +25,69 @@ function labelFromScore(score: number): string {
     return "bearish";
   }
   return "neutral";
+}
+
+function renderAssistantText(text: string): ReactNode {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const rows: ReactNode[] = [];
+  let bullets: string[] = [];
+  let rowIndex = 0;
+
+  const flushBullets = (): void => {
+    if (!bullets.length) {
+      return;
+    }
+    rows.push(
+      <ul key={`bullets-${rowIndex}`} className="sonar-inline-list">
+        {bullets.map((item, idx) => (
+          <li key={`bullet-${rowIndex}-${idx}`}>{item}</li>
+        ))}
+      </ul>,
+    );
+    bullets = [];
+    rowIndex += 1;
+  };
+
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) {
+      flushBullets();
+      continue;
+    }
+
+    const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (bulletMatch) {
+      bullets.push(bulletMatch[1]);
+      continue;
+    }
+
+    flushBullets();
+    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
+    if (numbered) {
+      rows.push(
+        <p key={`line-${rowIndex}`} className="sonar-number-line">
+          <strong>
+            {numbered[1]}. {numbered[2]}
+          </strong>
+        </p>,
+      );
+    } else {
+      rows.push(
+        <p key={`line-${rowIndex}`} className="sonar-text-line">
+          {line}
+        </p>,
+      );
+    }
+    rowIndex += 1;
+  }
+
+  flushBullets();
+
+  if (!rows.length) {
+    return <p className="sonar-text-line">{text}</p>;
+  }
+
+  return <div className="sonar-answer">{rows}</div>;
 }
 
 export function PerplexityFinanceWorkbench() {
@@ -165,7 +228,11 @@ export function PerplexityFinanceWorkbench() {
             {turns.map((turn) => (
               <div key={turn.id} className={`sonar-turn ${turn.role === "assistant" ? "assistant" : "user"}`}>
                 <strong>{turn.role === "assistant" ? "Sonar" : "You"}</strong>
-                <p>{turn.text}</p>
+                {turn.role === "assistant" ? (
+                  renderAssistantText(turn.text)
+                ) : (
+                  <p className="sonar-text-line">{turn.text}</p>
+                )}
 
                 {turn.payload ? (
                   <div className="sonar-result-meta">

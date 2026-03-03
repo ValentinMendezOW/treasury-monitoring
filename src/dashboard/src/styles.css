@@ -1017,6 +1017,36 @@ strong {
   white-space: pre-wrap;
 }
 
+.sonar-answer {
+  display: grid;
+  gap: 6px;
+}
+
+.sonar-text-line {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  white-space: pre-wrap;
+}
+
+.sonar-number-line {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.35;
+}
+
+.sonar-inline-list {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+
+.sonar-inline-list li {
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+
 .sonar-result-meta {
   display: flex;
   align-items: center;
