@@ -191,3 +191,22 @@ curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
 - `src/historical` replay builder and presets
 - `src/dashboard` React frontend
 - `config` signal and threshold configuration
+
+## Data Source Transparency (Current State)
+This section is intentionally maintained as a living inventory and will be updated as additional production-grade feeds are integrated.
+
+### Real/Live pulls
+- `SOFR_RATE`: FRED API (`fred`)
+- `BOE_SONIA`: Bank of England API (`boe_api`)
+- `BOC_OVERNIGHT`: Bank of Canada API (`boc_api`)
+- `CIBC_STOCK_DAILY`, `CIBC_STOCK_WEEKLY`, `EQUITY_VOL_VIX`, `USDCAD_FX`, `EURCAD_FX`: Yahoo Finance endpoints through Bloomberg/CapIQ fallback wrappers (not direct Bloomberg/CapIQ terminals)
+- Perplexity Sonar Chat (`/perplexity-finance/query`): live Perplexity response when `PPLX_API_KEY` is configured
+
+### Synthetic / derived / fallback
+- `CIBC_CDS_5Y`, `RY_CDS_5Y`, `TD_CDS_5Y`, `BNS_CDS_5Y`, `BMO_CDS_5Y`, `NA_CDS_5Y`: synthetic CDS proxy series (no direct live CDS feed yet)
+- `CIBC_SECONDARY_SPREAD_3Y`, `CIBC_SECONDARY_SPREAD_5Y`: synthetic spread proxy series
+- `PEER_CDS_DIVERGENCE`: computed signal derived from peer CDS set
+- `FACTIVA_SENTIMENT_CIBC`, `FACTIVA_SENTIMENT_COUNTRY`: configured for `perplexity_finance` with `factiva` fallback; cycle ingestion defaults to fallback unless `ENABLE_PERPLEXITY_SIGNAL_INGESTION=true`
+
+### Update policy
+- As new data providers are added, this section should be updated in the same PR/commit that introduces the connector and signal mapping change.
