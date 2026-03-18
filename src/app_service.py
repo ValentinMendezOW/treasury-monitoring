@@ -177,7 +177,7 @@ class TreasurySentinelService:
         self._last_cycle: CycleResult | None = None
         self._last_notified_at: datetime | None = None
         self.notification_cooldown_seconds = int(os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "300"))
-        self.llm_query_timeout_seconds = max(3.0, float(os.getenv("PPLX_CHAT_HARD_TIMEOUT_SECONDS", "12")))
+        self.llm_query_timeout_seconds = max(8.0, float(os.getenv("PPLX_CHAT_HARD_TIMEOUT_SECONDS", "20")))
 
     def _load_threshold_overrides(self) -> dict[str, dict[str, Any]]:
         if not self.threshold_override_path.exists():

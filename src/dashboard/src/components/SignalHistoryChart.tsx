@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
+import { chartDomain, derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
 import type { SignalConfig, SignalSnapshot } from "../types";
 
 const levelScore: Record<string, number> = {
@@ -99,6 +99,10 @@ export function SignalHistoryChart({
   const windowHigh = metricSeries.length ? Math.max(...metricSeries) : null;
   const windowLow = metricSeries.length ? Math.min(...metricSeries) : null;
   const signalLabel = displaySignalLabel(signalConfig, signalId);
+  const yDomain = useMemo(
+    () => chartDomain(data.map((point) => point.plotMetric), chartLines, latestMetric),
+    [data, chartLines, latestMetric],
+  );
 
   const configMap = useMemo(
     () => new Map(signalConfigs.map((config) => [config.id, config])),
@@ -180,7 +184,7 @@ export function SignalHistoryChart({
           </defs>
           <CartesianGrid strokeDasharray="4 6" stroke="#d7dce7" />
           <XAxis dataKey="t" tick={{ fontSize: 12 }} minTickGap={28} />
-          <YAxis tick={{ fontSize: 12 }} />
+          <YAxis tick={{ fontSize: 12 }} domain={yDomain ?? ["auto", "auto"]} />
           <Tooltip
             formatter={(value, name) => [Number(value).toFixed(4), name]}
             labelFormatter={(value, payload) => {

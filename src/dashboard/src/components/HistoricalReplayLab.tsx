@@ -10,7 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
+import { chartDomain, derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
 import type {
   HistoricalReplayFrame,
   HistoricalReplayMeta,
@@ -106,6 +106,10 @@ export function HistoricalReplayLab({
 
   const latestReplayPoint = signalPoints.length ? signalPoints[signalPoints.length - 1] : null;
   const latestMetric = latestReplayPoint ? metricValue(latestReplayPoint, primaryMetric) : null;
+  const yDomain = useMemo(
+    () => chartDomain(chartRows.map((row) => row.plotMetric), lines, latestMetric),
+    [chartRows, lines, latestMetric],
+  );
   const minFrameIndex = frames.length ? frames[0].index : 0;
   const maxFrameIndex = frames.length ? frames[frames.length - 1].index : 0;
   const nonGreenCount =
@@ -279,7 +283,7 @@ export function HistoricalReplayLab({
                     return new Date(row.timestamp_utc).toLocaleDateString(undefined, { month: "short", day: "numeric" });
                   }}
                 />
-                <YAxis tick={{ fontSize: 12 }} />
+                <YAxis tick={{ fontSize: 12 }} domain={yDomain ?? ["auto", "auto"]} />
                 <Tooltip
                   formatter={(value, name) => [Number(value).toFixed(4), name]}
                   labelFormatter={(idx) => {

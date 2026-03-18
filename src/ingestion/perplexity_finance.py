@@ -34,16 +34,23 @@ class PerplexityFinanceSource(DataSource):
         self.api_key = (api_key if api_key is not None else (key_from_env or "")).strip()
 
         self.api_url = os.getenv("PPLX_FINANCE_API_URL", "https://api.perplexity.ai/chat/completions")
-        self.model = os.getenv("PPLX_FINANCE_MODEL", "sonar-reasoning-pro")
-        fallback_models_raw = os.getenv("PPLX_FINANCE_MODEL_FALLBACKS", "sonar-pro")
+        self.model = os.getenv("PPLX_FINANCE_MODEL", "sonar-pro")
+        fallback_models_raw = os.getenv("PPLX_FINANCE_MODEL_FALLBACKS", "sonar")
         self.model_fallbacks = [
             token.strip()
             for token in fallback_models_raw.split(",")
             if token.strip()
         ][:5]
         self.timeout_seconds = float(os.getenv("PPLX_FINANCE_TIMEOUT_SECONDS", "20"))
+        self.chat_timeout_seconds = float(os.getenv("PPLX_FINANCE_CHAT_TIMEOUT_SECONDS", "10"))
         self.cache_ttl_seconds = max(10, int(os.getenv("PPLX_FINANCE_TTL_SECONDS", "300")))
         self.default_recency = os.getenv("PPLX_FINANCE_RECENCY", "day")
+        self.chat_use_structured_output = os.getenv("PPLX_FINANCE_STRUCTURED_CHAT", "false").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
 
         raw_domain_filter = os.getenv("PPLX_FINANCE_DOMAIN_FILTER", "")
         self.default_domain_filter = [token.strip() for token in raw_domain_filter.split(",") if token.strip()][:20]
@@ -293,7 +300,7 @@ class PerplexityFinanceSource(DataSource):
                     "You are an external finance LLM copilot for CFP treasury liquidity monitoring. "
                     "Answer in explicit monitored-institution context first. "
                     "Tie analysis to funding, liquidity, credit-spread, FX, and market-volatility implications. "
-                    "Use sources from web search, be concise, and clearly separate facts from inference."
+                "Use sources from web search, be concise, and clearly separate facts from inference."
                 ),
             },
             {
@@ -319,13 +326,13 @@ class PerplexityFinanceSource(DataSource):
             "model": model,
             "messages": messages,
             "temperature": 0.1,
-            "max_tokens": 700,
+            "max_tokens": 420,
             "search_mode": "web",
             "search_recency_filter": effective_recency,
             "search_language_filter": ["en"],
             "return_related_questions": False,
             "web_search_options": {
-                "search_context_size": "high",
+                "search_context_size": "medium",
                 "user_location": {
                     "country": "US",
                 },
@@ -369,7 +376,7 @@ class PerplexityFinanceSource(DataSource):
             }
         return payload
 
-    async def _post(self, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post(self, payload: dict[str, Any], timeout_seconds: float | None = None) -> dict[str, Any]:
         if not self.api_key:
             # Resolve key lazily as a safety net when process boot order/env propagation is delayed.
             self.api_key = self._api_key_from_env()
@@ -380,10 +387,20 @@ class PerplexityFinanceSource(DataSource):
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
         }
-        async with httpx.AsyncClient(timeout=self.timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=timeout_seconds or self.timeout_seconds) as client:
             response = await client.post(self.api_url, headers=headers, json=payload)
             response.raise_for_status()
             return response.json()
+
+    @staticmethod
+    def _response_has_message_content(response: dict[str, Any]) -> bool:
+        choices = response.get("choices", [])
+        if not isinstance(choices, list) or not choices:
+            return False
+        first = choices[0] if isinstance(choices[0], dict) else {}
+        message = first.get("message", {}) if isinstance(first, dict) else {}
+        content = str(message.get("content", "")).strip()
+        return bool(content)
 
     async def _request_sentiment(self, signal: dict[str, Any]) -> dict[str, Any]:
         structured_payload = self._build_request_payload(signal, use_structured_output=True)
@@ -406,39 +423,34 @@ class PerplexityFinanceSource(DataSource):
         last_exception: Exception | None = None
 
         for model_name in self._chat_model_candidates():
-            structured_payload = self._build_chat_payload(
-                query=query,
-                recency=recency,
-                domain_filter=domain_filter,
-                model=model_name,
-                conversation_history=conversation_history,
-                use_structured_output=True,
-            )
-            try:
-                return await self._post(structured_payload), model_name
-            except httpx.HTTPStatusError as exc:
-                if self._is_model_unsupported(exc):
+            output_modes = [False, True] if self.chat_use_structured_output else [False]
+            for use_structured_output in output_modes:
+                payload = self._build_chat_payload(
+                    query=query,
+                    recency=recency,
+                    domain_filter=domain_filter,
+                    model=model_name,
+                    conversation_history=conversation_history,
+                    use_structured_output=use_structured_output,
+                )
+                try:
+                    response = await self._post(payload, timeout_seconds=self.chat_timeout_seconds)
+                    if self._response_has_message_content(response):
+                        return response, model_name
+                    last_exception = RuntimeError(f"Perplexity model {model_name} returned empty content.")
+                    break
+                except httpx.HTTPStatusError as exc:
+                    if self._is_model_unsupported(exc):
+                        last_exception = exc
+                        break
+                    if use_structured_output and exc.response.status_code in {400, 422}:
+                        last_exception = exc
+                        continue
                     last_exception = exc
-                    continue
-                if exc.response.status_code not in {400, 422}:
-                    raise
-                last_exception = exc
-
-            plain_payload = self._build_chat_payload(
-                query=query,
-                recency=recency,
-                domain_filter=domain_filter,
-                model=model_name,
-                conversation_history=conversation_history,
-                use_structured_output=False,
-            )
-            try:
-                return await self._post(plain_payload), model_name
-            except httpx.HTTPStatusError as exc:
-                if self._is_model_unsupported(exc):
+                    break
+                except Exception as exc:
                     last_exception = exc
-                    continue
-                raise
+                    break
 
         if last_exception is not None:
             raise last_exception

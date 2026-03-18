@@ -230,6 +230,48 @@ export function thresholdLines(config: SignalConfig | null): Array<{ level: Leve
   }).filter((item): item is { level: Level; value: number } => item !== null);
 }
 
+export function chartDomain(
+  values: Array<number | null | undefined>,
+  thresholds: Array<{ level: Level; value: number }>,
+  currentValue?: number | null,
+): [number, number] | undefined {
+  const finiteValues = values.filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+  if (!finiteValues.length) {
+    return undefined;
+  }
+
+  const current = typeof currentValue === "number" && Number.isFinite(currentValue) ? currentValue : finiteValues[finiteValues.length - 1];
+  const sortedThresholds = [...thresholds]
+    .map((item) => item.value)
+    .filter((value) => Number.isFinite(value))
+    .sort((a, b) => a - b);
+
+  const dataMin = Math.min(...finiteValues);
+  const dataMax = Math.max(...finiteValues);
+
+  const lower = [...sortedThresholds].reverse().find((value) => value <= current);
+  const upper = sortedThresholds.find((value) => value >= current);
+
+  let minBound = Math.min(dataMin, lower ?? dataMin);
+  let maxBound = Math.max(dataMax, upper ?? dataMax);
+
+  const dataSpan = Math.max(dataMax - dataMin, Math.abs(current || 1) * 0.01, 0.02);
+  const thresholdGap = upper !== undefined && lower !== undefined ? upper - lower : 0;
+  const thresholdFarAway =
+    (upper !== undefined && upper - dataMax > dataSpan * 6) ||
+    (lower !== undefined && dataMin - lower > dataSpan * 6) ||
+    thresholdGap > dataSpan * 12;
+
+  if (thresholdFarAway) {
+    minBound = dataMin;
+    maxBound = dataMax;
+  }
+
+  const span = Math.max(maxBound - minBound, dataSpan);
+  const padding = Math.max(span * 0.18, Math.abs(current || 1) * 0.005, 0.01);
+  return [minBound - padding, maxBound + padding];
+}
+
 export function ruleSummary(rule?: ThresholdRule, unit?: string): string {
   const conditions = conditionsFromRule(rule);
   if (!conditions.length) {
