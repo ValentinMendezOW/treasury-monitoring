@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import math
@@ -171,10 +172,12 @@ class TreasurySentinelService:
         self.router = EscalationRouter(self.audit)
         self.agent = InterpretationAgent(self.root / "knowledge_base")
         self.replay_path = self.root / "data" / "historical_replay.json"
+        self.replay_cache_dir = self.root / "data" / "replay_presets"
         self._historical_replay = self._load_historical_replay()
         self._last_cycle: CycleResult | None = None
         self._last_notified_at: datetime | None = None
         self.notification_cooldown_seconds = int(os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "300"))
+        self.llm_query_timeout_seconds = max(3.0, float(os.getenv("PPLX_CHAT_HARD_TIMEOUT_SECONDS", "12")))
 
     def _load_threshold_overrides(self) -> dict[str, dict[str, Any]]:
         if not self.threshold_override_path.exists():
@@ -252,14 +255,8 @@ class TreasurySentinelService:
             raise ValueError("Threshold policy must include a green rule.")
         return normalized
 
-    def _load_historical_replay(self) -> dict[str, Any]:
-        if not self.replay_path.exists():
-            return {"metadata": {}, "frames": []}
-        try:
-            with self.replay_path.open("r", encoding="utf-8") as f:
-                payload = json.load(f)
-        except Exception:
-            return {"metadata": {}, "frames": []}
+    @staticmethod
+    def _normalize_historical_replay(payload: Any) -> dict[str, Any]:
         if not isinstance(payload, dict):
             return {"metadata": {}, "frames": []}
         frames = payload.get("frames", [])
@@ -272,6 +269,44 @@ class TreasurySentinelService:
             "metadata": metadata,
             "frames": frames,
         }
+
+    def _load_historical_replay_from_path(self, path: Path) -> dict[str, Any]:
+        if not path.exists():
+            return {"metadata": {}, "frames": []}
+        try:
+            with path.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+        except Exception:
+            return {"metadata": {}, "frames": []}
+        return self._normalize_historical_replay(payload)
+
+    def _load_historical_replay(self) -> dict[str, Any]:
+        return self._load_historical_replay_from_path(self.replay_path)
+
+    def _replay_cache_path(self, preset_id: str) -> Path:
+        return self.replay_cache_dir / f"{preset_id}.json"
+
+    def _replay_matches_preset(self, payload: dict[str, Any], preset_id: str, days: int) -> bool:
+        metadata = payload.get("metadata", {})
+        frames = payload.get("frames", [])
+        if not isinstance(metadata, dict) or not isinstance(frames, list) or not frames:
+            return False
+        stored_preset = str(metadata.get("synthetic_preset", "")).strip()
+        market_data_source = str(metadata.get("market_data_source", "")).strip()
+        if stored_preset != preset_id and market_data_source != f"synthetic::{preset_id}":
+            return False
+        return len(frames) >= max(1, days)
+
+    def _activate_replay_dataset(self, payload: dict[str, Any]) -> dict[str, object]:
+        self._historical_replay = self._normalize_historical_replay(payload)
+        return self.historical_replay_metadata()
+
+    def _persist_replay_cache(self, preset_id: str, payload: dict[str, Any]) -> None:
+        normalized = self._normalize_historical_replay(payload)
+        self.replay_cache_dir.mkdir(parents=True, exist_ok=True)
+        cache_path = self._replay_cache_path(preset_id)
+        with cache_path.open("w", encoding="utf-8") as f:
+            json.dump(normalized, f, ensure_ascii=True)
 
     def _top_trigger(self, snapshots: list[SignalSnapshot]) -> SignalSnapshot | None:
         ranked = sorted(
@@ -637,6 +672,10 @@ class TreasurySentinelService:
             synthetic_preset=synthetic_preset,
         )
         self._historical_replay = dataset
+        if prefer_synthetic:
+            preset_id = str(dataset.get("metadata", {}).get("synthetic_preset", "")).strip()
+            if preset_id:
+                self._persist_replay_cache(preset_id, dataset)
         metadata = dict(dataset.get("metadata", {}))
         self.audit.log(
             "historical_replay_built",
@@ -653,6 +692,18 @@ class TreasurySentinelService:
     async def load_demo_replay(self, preset_id: str, days: int = 260) -> dict[str, object]:
         if preset_id not in SYNTHETIC_REPLAY_PRESETS:
             raise ValueError(f"Unknown replay demo preset: {preset_id}")
+        if self._replay_matches_preset(self._historical_replay, preset_id, days):
+            return self.historical_replay_metadata()
+
+        cached_replay = self._load_historical_replay_from_path(self._replay_cache_path(preset_id))
+        if self._replay_matches_preset(cached_replay, preset_id, days):
+            return self._activate_replay_dataset(cached_replay)
+
+        current_replay = self._load_historical_replay_from_path(self.replay_path)
+        if self._replay_matches_preset(current_replay, preset_id, days):
+            self._persist_replay_cache(preset_id, current_replay)
+            return self._activate_replay_dataset(current_replay)
+
         return await self.build_historical_replay(
             days=days,
             refresh_market_data=False,
@@ -829,11 +880,29 @@ class TreasurySentinelService:
             sanitized_history.append({"role": role, "content": content[:4000]})
 
         try:
-            result = await source.ask(
+            result = await asyncio.wait_for(
+                source.ask(
+                    query=query,
+                    recency=recency,
+                    conversation_history=sanitized_history,
+                ),
+                timeout=self.llm_query_timeout_seconds,
+            )
+        except asyncio.TimeoutError:
+            result = await self._perplexity_query_fallback(
                 query=query,
                 recency=recency,
-                conversation_history=sanitized_history,
+                reason=f"External finance LLM timed out after {self.llm_query_timeout_seconds:.0f}s.",
             )
+            self.audit.log(
+                "perplexity_finance_query_fallback",
+                {
+                    "query": query[:500],
+                    "reason": f"timeout_after_{self.llm_query_timeout_seconds:.0f}s",
+                    "history_len": len(sanitized_history),
+                },
+            )
+            return result
         except Exception as exc:
             result = await self._perplexity_query_fallback(
                 query=query,

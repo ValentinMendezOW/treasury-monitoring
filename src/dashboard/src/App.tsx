@@ -295,6 +295,12 @@ export default function App() {
     if (replayBuildInFlightRef.current || cycleRequestInFlightRef.current) {
       return;
     }
+    if (replayFrames.length && replayMeta?.synthetic_preset === selectedReplayPreset) {
+      setError("");
+      setPlayingReplay(false);
+      await hydrateReplay();
+      return;
+    }
     replayBuildInFlightRef.current = true;
     setLoadingReplayDemo(true);
     setError("");
