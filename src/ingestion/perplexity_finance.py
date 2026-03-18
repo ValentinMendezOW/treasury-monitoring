@@ -110,6 +110,21 @@ class PerplexityFinanceSource(DataSource):
             return 0.55
         return 0.0
 
+    @classmethod
+    def _normalize_answer_text(cls, text: str) -> tuple[str, dict[str, Any] | None]:
+        current = str(text).strip()
+        nested_payload: dict[str, Any] | None = None
+        for _ in range(2):
+            payload = cls._extract_json_blob(current)
+            if not payload or not isinstance(payload.get("answer"), str):
+                break
+            candidate = str(payload.get("answer", "")).strip()
+            if not candidate:
+                break
+            nested_payload = payload
+            current = candidate
+        return current, nested_payload
+
     def _cache_key(self, signal: dict[str, Any]) -> str:
         recency = str(signal.get("perplexity_recency", self.default_recency))
         query = self._build_query(signal)
@@ -457,6 +472,7 @@ class PerplexityFinanceSource(DataSource):
 
         payload = self._extract_json_blob(content) or {}
         answer = str(payload.get("answer") or content).strip()
+        answer, nested_payload = self._normalize_answer_text(answer)
 
         score_raw = payload.get("sentiment_score")
         if _is_finite_number(score_raw):
@@ -480,6 +496,8 @@ class PerplexityFinanceSource(DataSource):
             confidence = max(0.0, min(1.0, confidence))
 
         key_drivers_raw = payload.get("key_drivers", [])
+        if (not isinstance(key_drivers_raw, list) or not key_drivers_raw) and nested_payload is not None:
+            key_drivers_raw = nested_payload.get("key_drivers", [])
         key_drivers = (
             [str(item).strip() for item in key_drivers_raw if str(item).strip()]
             if isinstance(key_drivers_raw, list)
@@ -487,6 +505,8 @@ class PerplexityFinanceSource(DataSource):
         )
 
         citations_raw = response.get("citations", [])
+        if (not isinstance(citations_raw, list) or not citations_raw) and nested_payload is not None:
+            citations_raw = nested_payload.get("citations", [])
         citations = [str(url).strip() for url in citations_raw if str(url).strip()] if isinstance(citations_raw, list) else []
 
         return {

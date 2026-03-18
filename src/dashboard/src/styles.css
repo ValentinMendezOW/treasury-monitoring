@@ -1253,13 +1253,20 @@ strong {
 
 .sonar-answer {
   display: grid;
-  gap: 6px;
+  gap: 8px;
+}
+
+.sonar-heading-line {
+  margin: 2px 0 0;
+  font-size: 0.88rem;
+  line-height: 1.35;
+  color: var(--ink);
 }
 
 .sonar-text-line {
   margin: 0;
   font-size: 0.84rem;
-  line-height: 1.35;
+  line-height: 1.48;
   white-space: pre-wrap;
 }
 
@@ -1271,14 +1278,14 @@ strong {
 
 .sonar-inline-list {
   margin: 0;
-  padding-left: 18px;
+  padding-left: 19px;
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
 .sonar-inline-list li {
   font-size: 0.82rem;
-  line-height: 1.35;
+  line-height: 1.42;
 }
 
 .sonar-result-meta {
@@ -1336,13 +1343,17 @@ strong {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+  margin-top: 2px;
 }
 
 .sonar-citations a {
   font-size: 0.76rem;
   color: #1f5f9f;
   text-decoration: none;
-  border-bottom: 1px dashed #91b6dc;
+  border: 1px solid #c8d9eb;
+  border-radius: 999px;
+  padding: 5px 10px;
+  background: #f6fbff;
 }
 
 .sonar-citations a:hover {

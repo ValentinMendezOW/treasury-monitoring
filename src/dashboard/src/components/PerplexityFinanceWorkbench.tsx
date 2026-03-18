@@ -17,6 +17,14 @@ const SUGGESTED_QUESTIONS = [
   "What signals would suggest sentiment is worsening toward an escalation-triggering state?",
 ];
 
+type AnswerBlock =
+  | { type: "heading"; text: string }
+  | { type: "paragraph"; text: string }
+  | { type: "list"; items: string[] };
+
+const JSON_FIELD_MARKER_REGEX =
+  /,\s*"(sentiment_label|sentiment_score|confidence|key_drivers|citations|model|recency|fallback_mode|configuration_hint|error_reason)"\s*:/g;
+
 function labelFromScore(score: number): string {
   if (score > 0.15) {
     return "bullish";
@@ -34,67 +42,188 @@ function sanitizeErrorMessage(message: string): string {
     .replaceAll("Sonar", "LLM tool");
 }
 
-function renderAssistantText(text: string): ReactNode {
-  const lines = text.replace(/\r/g, "").split("\n");
-  const rows: ReactNode[] = [];
+function extractAnswerPayload(text: string): Record<string, unknown> | null {
+  const trimmed = text.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  const fenced = trimmed.startsWith("```")
+    ? trimmed
+        .split("\n")
+        .slice(1, -1)
+        .join("\n")
+        .trim()
+    : trimmed;
+
+  const candidates = [fenced];
+  const firstBrace = fenced.indexOf("{");
+  const lastBrace = fenced.lastIndexOf("}");
+  if (firstBrace >= 0 && lastBrace > firstBrace) {
+    candidates.push(fenced.slice(firstBrace, lastBrace + 1));
+  }
+
+  for (const candidate of candidates) {
+    try {
+      const parsed = JSON.parse(candidate);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      // Ignore invalid JSON and fall back to plain text rendering.
+    }
+  }
+
+  const answerFieldIndex = fenced.indexOf('"answer"');
+  if (answerFieldIndex >= 0) {
+    const colonIndex = fenced.indexOf(":", answerFieldIndex);
+    const valueStart = fenced.indexOf('"', colonIndex + 1);
+    if (colonIndex >= 0 && valueStart >= 0) {
+      JSON_FIELD_MARKER_REGEX.lastIndex = valueStart + 1;
+      const markerMatch = JSON_FIELD_MARKER_REGEX.exec(fenced);
+      const endIndex = markerMatch?.index ?? -1;
+      if (endIndex > valueStart) {
+        const rawAnswer = fenced.slice(valueStart + 1, endIndex).trim();
+        return {
+          answer: rawAnswer
+            .replace(/\\"/g, '"')
+            .replace(/\\n/g, "\n")
+            .replace(/\\r/g, "\r")
+            .replace(/\\t/g, "\t")
+            .replace(/\\\\/g, "\\"),
+        };
+      }
+    }
+  }
+  return null;
+}
+
+function normalizeAssistantBody(text: string): string {
+  let output = text.trim();
+  for (let depth = 0; depth < 2; depth += 1) {
+    const payload = extractAnswerPayload(output);
+    if (!payload) {
+      break;
+    }
+    const nestedAnswer = payload.answer;
+    if (typeof nestedAnswer !== "string" || !nestedAnswer.trim()) {
+      break;
+    }
+    output = nestedAnswer.trim();
+  }
+  return output.replace(/\r/g, "").trim();
+}
+
+function renderInlineMarkdown(text: string): ReactNode {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g).filter(Boolean);
+  return parts.map((part, idx) => {
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return <strong key={`md-${idx}`}>{part.slice(2, -2)}</strong>;
+    }
+    return <React.Fragment key={`md-${idx}`}>{part}</React.Fragment>;
+  });
+}
+
+function buildAnswerBlocks(text: string): AnswerBlock[] {
+  const lines = normalizeAssistantBody(text).split("\n");
+  const blocks: AnswerBlock[] = [];
+  let paragraph: string[] = [];
   let bullets: string[] = [];
-  let rowIndex = 0;
+
+  const flushParagraph = (): void => {
+    if (!paragraph.length) {
+      return;
+    }
+    blocks.push({
+      type: "paragraph",
+      text: paragraph.join(" ").replace(/\s+/g, " ").trim(),
+    });
+    paragraph = [];
+  };
 
   const flushBullets = (): void => {
     if (!bullets.length) {
       return;
     }
-    rows.push(
-      <ul key={`bullets-${rowIndex}`} className="sonar-inline-list">
-        {bullets.map((item, idx) => (
-          <li key={`bullet-${rowIndex}-${idx}`}>{item}</li>
-        ))}
-      </ul>,
-    );
+    blocks.push({ type: "list", items: bullets });
     bullets = [];
-    rowIndex += 1;
   };
 
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) {
+      flushParagraph();
       flushBullets();
+      continue;
+    }
+
+    const headingMatch = line.match(/^#{1,6}\s+(.+)$/);
+    if (headingMatch) {
+      flushParagraph();
+      flushBullets();
+      blocks.push({ type: "heading", text: headingMatch[1].trim() });
       continue;
     }
 
     const bulletMatch = line.match(/^[-*•]\s+(.+)$/);
     if (bulletMatch) {
-      bullets.push(bulletMatch[1]);
+      flushParagraph();
+      bullets.push(bulletMatch[1].trim());
       continue;
     }
 
     flushBullets();
-    const numbered = line.match(/^(\d+)[.)]\s+(.+)$/);
-    if (numbered) {
-      rows.push(
-        <p key={`line-${rowIndex}`} className="sonar-number-line">
-          <strong>
-            {numbered[1]}. {numbered[2]}
-          </strong>
-        </p>,
-      );
-    } else {
-      rows.push(
-        <p key={`line-${rowIndex}`} className="sonar-text-line">
-          {line}
-        </p>,
-      );
-    }
-    rowIndex += 1;
+    paragraph.push(line);
   }
 
+  flushParagraph();
   flushBullets();
+  return blocks;
+}
+
+function renderAssistantText(text: string): ReactNode {
+  const rows = buildAnswerBlocks(text);
 
   if (!rows.length) {
-    return <p className="sonar-text-line">{text}</p>;
+    return <p className="sonar-text-line">{normalizeAssistantBody(text)}</p>;
   }
 
-  return <div className="sonar-answer">{rows}</div>;
+  return (
+    <div className="sonar-answer">
+      {rows.map((row, idx) => {
+        if (row.type === "heading") {
+          return (
+            <h4 key={`heading-${idx}`} className="sonar-heading-line">
+              {renderInlineMarkdown(row.text)}
+            </h4>
+          );
+        }
+        if (row.type === "list") {
+          return (
+            <ul key={`list-${idx}`} className="sonar-inline-list">
+              {row.items.map((item, itemIdx) => (
+                <li key={`item-${idx}-${itemIdx}`}>{renderInlineMarkdown(item)}</li>
+              ))}
+            </ul>
+          );
+        }
+        return (
+          <p key={`paragraph-${idx}`} className="sonar-text-line">
+            {renderInlineMarkdown(row.text)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+function citationLabel(citation: string, index: number): string {
+  try {
+    const host = new URL(citation).hostname.replace(/^www\./, "");
+    return `${index + 1}. ${host}`;
+  } catch {
+    return `Source ${index + 1}`;
+  }
 }
 
 export function PerplexityFinanceWorkbench() {
@@ -144,7 +273,7 @@ export function PerplexityFinanceWorkbench() {
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: "assistant",
-        text: result.answer,
+        text: normalizeAssistantBody(result.answer),
         payload: result,
       };
       setTurns((prev) => [...prev, assistantTurn]);
@@ -267,9 +396,9 @@ export function PerplexityFinanceWorkbench() {
 
                 {turn.payload?.citations?.length ? (
                   <div className="sonar-citations">
-                    {turn.payload.citations.slice(0, 4).map((citation) => (
+                    {turn.payload.citations.slice(0, 4).map((citation, idx) => (
                       <a key={citation} href={citation} target="_blank" rel="noreferrer">
-                        source
+                        {citationLabel(citation, idx)}
                       </a>
                     ))}
                   </div>
