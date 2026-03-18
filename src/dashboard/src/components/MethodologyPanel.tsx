@@ -3,7 +3,9 @@ import {
   buildThresholdEditorRows,
   displaySignalLabel,
   LEVEL_ORDER,
+  metricLabel,
   METRIC_OPTIONS,
+  operatorLabel,
   OPERATOR_OPTIONS,
   rowsToThresholds,
   ruleSummary,
@@ -221,26 +223,34 @@ export function MethodologyPanel({
                     </div>
                     {row.conditions.map((condition, index) => (
                       <div key={`${row.level}-${index}`} className="threshold-editor-condition">
+                        <label className="threshold-field-label">
+                          Metric
                         <select
                           value={condition.metric}
                           onChange={(event) => updateCondition(row.level, index as 0 | 1, "metric", event.target.value)}
                         >
                           {METRIC_OPTIONS.map((metric) => (
                             <option key={`${row.level}-${index}-${metric}`} value={metric}>
-                              {metric}
+                              {metricLabel(metric, selectedSignalConfig?.unit)}
                             </option>
                           ))}
                         </select>
+                        </label>
+                        <label className="threshold-field-label">
+                          Comparator
                         <select
                           value={condition.op}
                           onChange={(event) => updateCondition(row.level, index as 0 | 1, "op", event.target.value)}
                         >
                           {OPERATOR_OPTIONS.map((op) => (
                             <option key={`${row.level}-${index}-${op}`} value={op}>
-                              {op}
+                              {operatorLabel(op)}
                             </option>
                           ))}
                         </select>
+                        </label>
+                        <label className="threshold-field-label">
+                          Threshold Value
                         <input
                           type="number"
                           step="0.01"
@@ -248,14 +258,18 @@ export function MethodologyPanel({
                           onChange={(event) => updateCondition(row.level, index as 0 | 1, "value", event.target.value)}
                           placeholder={index === 0 ? "Required" : "Optional"}
                         />
+                        </label>
                       </div>
                     ))}
-                    <input
-                      className="threshold-action-input"
-                      value={row.action}
-                      onChange={(event) => updateAction(row.level, event.target.value)}
-                      placeholder="action"
-                    />
+                    <label className="threshold-field-label threshold-action-wrap">
+                      Action
+                      <input
+                        className="threshold-action-input"
+                        value={row.action}
+                        onChange={(event) => updateAction(row.level, event.target.value)}
+                        placeholder="e.g. log_and_monitor"
+                      />
+                    </label>
                   </div>
                 ))}
               </div>

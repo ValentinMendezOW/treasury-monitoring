@@ -111,7 +111,63 @@ function normalizeAssistantBody(text: string): string {
     }
     output = nestedAnswer.trim();
   }
-  return output.replace(/\r/g, "").trim();
+  const normalized = output.replace(/\r/g, "").trim();
+  const lines = normalized.split("\n");
+  const rendered: string[] = [];
+  let tableLines: string[] = [];
+
+  const flushTable = (): void => {
+    if (!tableLines.length) {
+      return;
+    }
+    const trimmedRows = tableLines.map((line) => line.trim()).filter(Boolean);
+    const headerCells = trimmedRows[0]
+      ?.replace(/^\|/, "")
+      .replace(/\|$/, "")
+      .split("|")
+      .map((cell) => cell.trim())
+      .filter(Boolean);
+    const bodyRows = trimmedRows
+      .slice(1)
+      .filter((row) => !/^[:\-\|\s]+$/.test(row))
+      .map((row) =>
+        row
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim()),
+      );
+
+    if (headerCells?.length && bodyRows.length) {
+      rendered.push("Table reformatted as bullet list:");
+      for (const row of bodyRows) {
+        const pairs = headerCells
+          .map((header, idx) => {
+            const value = row[idx] ?? "";
+            return value ? `${header}: ${value}` : "";
+          })
+          .filter(Boolean);
+        if (pairs.length) {
+          rendered.push(`- ${pairs.join(" | ")}`);
+        }
+      }
+    } else {
+      rendered.push(...tableLines);
+    }
+    tableLines = [];
+  };
+
+  for (const line of lines) {
+    if (line.trim().startsWith("|")) {
+      tableLines.push(line);
+      continue;
+    }
+    flushTable();
+    rendered.push(line);
+  }
+  flushTable();
+
+  return rendered.join("\n").trim();
 }
 
 function renderInlineMarkdown(text: string): ReactNode {

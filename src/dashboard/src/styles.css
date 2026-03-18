@@ -1505,7 +1505,7 @@ strong {
   display: grid;
   grid-template-columns: 120px repeat(2, minmax(0, 1fr)) minmax(180px, 0.8fr);
   gap: 8px;
-  align-items: center;
+  align-items: start;
   border: 1px solid #dce5f2;
   border-radius: 12px;
   background: rgba(255, 255, 255, 0.84);
@@ -1521,6 +1521,19 @@ strong {
   display: grid;
   grid-template-columns: 1.2fr 0.8fr 0.8fr;
   gap: 6px;
+}
+
+.threshold-field-label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #4d627c;
+  letter-spacing: 0.02em;
+}
+
+.threshold-action-wrap {
+  align-self: stretch;
 }
 
 .threshold-editor-condition select,

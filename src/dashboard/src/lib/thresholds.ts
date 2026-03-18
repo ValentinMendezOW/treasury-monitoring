@@ -129,6 +129,16 @@ export function metricLabel(metric: string, unit?: string): string {
   return suffix ? `${base} (${suffix})` : base;
 }
 
+export function operatorLabel(op: ThresholdOperator): string {
+  const labels: Record<ThresholdOperator, string> = {
+    gt: "Greater than",
+    gte: "Greater than or equal",
+    lt: "Less than",
+    lte: "Less than or equal",
+  };
+  return labels[op];
+}
+
 export function metricUnitSuffix(metric: string, unit?: string): string {
   if (metric === "daily_change" && (unit === "percent" || unit === "rate")) {
     return "bps";
