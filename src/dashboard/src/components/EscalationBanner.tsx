@@ -24,7 +24,7 @@ export function EscalationBanner({ escalation, lastRefresh, running, onRunLiveCy
     <section className={`hero panel ${toneByLevel[escalation.escalation_level] ?? "hero-bau"}`}>
       <div className="hero-left">
         <p className="eyebrow">Treasury Liquidity Intelligence</p>
-        <h1>CIBC Signal Monitoring & Escalation Orchestrator</h1>
+        <h1>CFP - Market Monitoring and Escalation Orchestrator</h1>
         <p>
           Automated multi-market signal ingestion, threshold breach detection, escalation routing, and advisory interpretation.
         </p>

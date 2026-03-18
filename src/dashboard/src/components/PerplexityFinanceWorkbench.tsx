@@ -10,10 +10,10 @@ type ChatTurn = {
 };
 
 const SUGGESTED_QUESTIONS = [
-  "What are the top market catalysts in the last 24h that could pressure CIBC liquidity risk?",
+  "What are the top market catalysts in the last 24h that could pressure monitored-institution liquidity risk?",
   "How does current sentiment on Canadian banks compare with U.S. money-center banks today?",
   "Which macro headlines are driving risk-off positioning in CAD funding markets this week?",
-  "What are the most-cited concerns around CIBC credit spreads and refinancing conditions right now?",
+  "What are the most-cited concerns around anchor credit spreads and refinancing conditions right now?",
   "What signals would suggest sentiment is worsening toward an escalation-triggering state?",
 ];
 
@@ -25,6 +25,13 @@ function labelFromScore(score: number): string {
     return "bearish";
   }
   return "neutral";
+}
+
+function sanitizeErrorMessage(message: string): string {
+  return message
+    .replace("POST /perplexity-finance/query failed:", "Request failed:")
+    .replaceAll("Perplexity", "external LLM")
+    .replaceAll("Sonar", "LLM tool");
 }
 
 function renderAssistantText(text: string): ReactNode {
@@ -100,7 +107,7 @@ export function PerplexityFinanceWorkbench() {
     {
       id: "seed",
       role: "assistant",
-      text: "Ask Perplexity Sonar Finance for live, source-backed market context tied specifically to CIBC treasury risk signals.",
+      text: "Ask the external LLM tool for live, source-backed market context tied to the monitored treasury risk signals.",
     },
   ]);
 
@@ -142,7 +149,7 @@ export function PerplexityFinanceWorkbench() {
       };
       setTurns((prev) => [...prev, assistantTurn]);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Failed to query Perplexity Finance.";
+      const message = sanitizeErrorMessage(err instanceof Error ? err.message : "Failed to query the external LLM tool.");
       setError(message);
       setTurns((prev) => [
         ...prev,
@@ -175,9 +182,9 @@ export function PerplexityFinanceWorkbench() {
   return (
     <section className="panel collapsible-panel sonar-workbench">
       <div className="section-head">
-        <h2>Perplexity Sonar Finance Q&A</h2>
+        <h2>LLM Market Context Tool</h2>
         <div className="section-head-actions">
-          <span>Direct chatbot queries against Sonar for CIBC-specific live market intelligence</span>
+          <span>Direct chatbot queries against the external finance LLM for monitored-institution market intelligence</span>
           <button className="collapse-toggle" onClick={() => setOpenWhy((v) => !v)}>
             {openWhy ? "Hide Why This Is Good" : "Why This Is Good"}
           </button>
@@ -200,7 +207,7 @@ export function PerplexityFinanceWorkbench() {
 
       <div className="sonar-grid">
         <article className="sonar-card">
-          <h3>Suggested Questions for Sonar</h3>
+          <h3>Suggested Questions for the LLM Tool</h3>
           <small>Click to ask instantly</small>
           <div className="sonar-question-list">
             {SUGGESTED_QUESTIONS.map((question) => (
@@ -227,7 +234,7 @@ export function PerplexityFinanceWorkbench() {
           <div className="sonar-chat-log">
             {turns.map((turn) => (
               <div key={turn.id} className={`sonar-turn ${turn.role === "assistant" ? "assistant" : "user"}`}>
-                <strong>{turn.role === "assistant" ? "Sonar" : "You"}</strong>
+                <strong>{turn.role === "assistant" ? "LLM Tool" : "You"}</strong>
                 {turn.role === "assistant" ? (
                   renderAssistantText(turn.text)
                 ) : (
@@ -275,10 +282,10 @@ export function PerplexityFinanceWorkbench() {
             <input
               value={input}
               onChange={(event) => setInput(event.target.value)}
-              placeholder="Ask Sonar about risk drivers, spreads, rates, or market sentiment..."
+              placeholder="Ask the LLM tool about risk drivers, spreads, rates, or market sentiment..."
             />
             <button className="btn-strong" type="submit" disabled={loading || input.trim().length < 8}>
-              {loading ? "Asking..." : "Ask Sonar"}
+              {loading ? "Asking..." : "Ask LLM Tool"}
             </button>
           </form>
           {error ? <small className="sonar-error">{error}</small> : null}

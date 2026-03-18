@@ -105,4 +105,40 @@ export async function apiPost<T>(path: string, body: unknown, options: RequestOp
   throw lastError ?? new Error(`POST ${path} failed`);
 }
 
+export async function apiDelete<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const retries = Math.max(1, options.retries ?? 3);
+  const timeoutMs = Math.max(1000, options.timeoutMs ?? 30000);
+  let lastError: Error | null = null;
+  for (let attempt = 0; attempt < retries; attempt += 1) {
+    try {
+      const response = await fetchWithTimeout(
+        makeUrl(path),
+        {
+          method: "DELETE",
+        },
+        timeoutMs,
+      );
+      if (response.ok) {
+        return (await response.json()) as T;
+      }
+      const msg = await response.text();
+      if (!isRetriableStatus(response.status) || attempt === retries - 1) {
+        throw new Error(`DELETE ${path} failed: ${response.status} ${msg}`);
+      }
+      await delay(350 * (attempt + 1));
+    } catch (err: unknown) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        lastError = timeoutError(path, timeoutMs);
+      } else {
+        lastError = err instanceof Error ? err : new Error("Network error");
+      }
+      if (attempt === retries - 1) {
+        throw lastError;
+      }
+      await delay(350 * (attempt + 1));
+    }
+  }
+  throw lastError ?? new Error(`DELETE ${path} failed`);
+}
+
 export { API_BASE };

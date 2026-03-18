@@ -15,7 +15,7 @@ class FactivaSource(DataSource):
         self.fallback = YahooFinanceFallback()
 
     async def fetch(self, signal: dict[str, Any]) -> float:
-        entity = signal.get("entity") or ",".join(signal.get("entities", [])) or signal.get("id", "CIBC")
+        entity = signal.get("entity") or ",".join(signal.get("entities", [])) or signal.get("id", "MONITORED_ENTITY")
         value = await self.fallback.latest_sentiment(entity)
         if os.getenv("SIMULATE_CRISIS", "false").lower() in {"1", "true", "yes"}:
             return min(-0.95, value - abs(stable_noise(f"factiva:{entity}", scale=0.4, offset=0.45)))

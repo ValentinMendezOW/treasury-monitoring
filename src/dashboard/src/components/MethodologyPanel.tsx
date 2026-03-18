@@ -1,65 +1,272 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import {
+  buildThresholdEditorRows,
+  displaySignalLabel,
+  LEVEL_ORDER,
+  METRIC_OPTIONS,
+  OPERATOR_OPTIONS,
+  rowsToThresholds,
+  ruleSummary,
+} from "../lib/thresholds";
+import type { Level, SignalConfig, ThresholdRule } from "../types";
+
+type KpiPolicy = {
+  name: string;
+  description: string;
+  ranges: Partial<Record<Level, string>>;
+};
 
 type Props = {
   signalCount: number;
+  signalConfigs: SignalConfig[];
+  selectedSignalId: string;
+  selectedSignalConfig: SignalConfig | null;
+  kpiPolicies: KpiPolicy[];
+  savingThresholds: boolean;
+  onSelectSignal: (signalId: string) => void;
+  onSaveThresholds: (signalId: string, thresholds: Partial<Record<Level, ThresholdRule>>) => Promise<void>;
+  onResetThresholds: (signalId: string) => Promise<void>;
 };
 
-export function MethodologyPanel({ signalCount }: Props) {
+export function MethodologyPanel({
+  signalCount,
+  signalConfigs,
+  selectedSignalId,
+  selectedSignalConfig,
+  kpiPolicies,
+  savingThresholds,
+  onSelectSignal,
+  onSaveThresholds,
+  onResetThresholds,
+}: Props) {
   const [open, setOpen] = useState(false);
+  const [saveMessage, setSaveMessage] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [rows, setRows] = useState(() => buildThresholdEditorRows(selectedSignalConfig));
+
+  useEffect(() => {
+    setRows(buildThresholdEditorRows(selectedSignalConfig));
+    setSaveMessage("");
+    setSaveError("");
+  }, [selectedSignalConfig]);
+
+  function updateCondition(level: Level, conditionIndex: 0 | 1, field: "metric" | "op" | "value", value: string): void {
+    setRows((prev) =>
+      prev.map((row) => {
+        if (row.level !== level) {
+          return row;
+        }
+        const conditions = [...row.conditions] as typeof row.conditions;
+        conditions[conditionIndex] = {
+          ...conditions[conditionIndex],
+          [field]: value,
+        };
+        return {
+          ...row,
+          conditions,
+        };
+      }),
+    );
+  }
+
+  function updateAction(level: Level, value: string): void {
+    setRows((prev) =>
+      prev.map((row) => (row.level === level ? { ...row, action: value } : row)),
+    );
+  }
+
+  async function handleSave(): Promise<void> {
+    if (!selectedSignalId) {
+      return;
+    }
+    setSaveMessage("");
+    setSaveError("");
+    try {
+      await onSaveThresholds(selectedSignalId, rowsToThresholds(rows));
+      setSaveMessage("Threshold policy saved to the live backend.")
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to save threshold policy.");
+    }
+  }
+
+  async function handleReset(): Promise<void> {
+    if (!selectedSignalId) {
+      return;
+    }
+    setSaveMessage("");
+    setSaveError("");
+    try {
+      await onResetThresholds(selectedSignalId);
+      setSaveMessage("Threshold policy reset to repository defaults.")
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Failed to reset threshold policy.");
+    }
+  }
 
   return (
     <section className="panel collapsible-panel methodology-panel">
       <div className="section-head">
-        <h2>Methodology & Control Design</h2>
+        <h2>Methodology, Thresholds, and KPI Ranges</h2>
         <div className="section-head-actions">
-          <span>How deltas, thresholds, and alerts are computed</span>
-          <button className="collapse-toggle" onClick={() => setOpen((v) => !v)}>
+          <span>Threshold logic, KPI colors, and live threshold controls</span>
+          <button className="collapse-toggle" onClick={() => setOpen((value) => !value)}>
             {open ? "Hide Detail" : "Show Detail"}
           </button>
         </div>
       </div>
 
       {open ? (
-        <div className="methodology-grid">
-          <article>
-            <h3>Signal Normalization</h3>
-            <ul>
-              <li>{signalCount} signals are evaluated every cycle with source/fallback resolution.</li>
-              <li>Rate and percent deltas are normalized to basis points when threshold logic expects bps movement.</li>
-              <li>Computed metrics include absolute move, directional risk, widening, and percentage volatility.</li>
-            </ul>
-          </article>
+        <div className="methodology-stack">
+          <div className="methodology-grid">
+            <article>
+              <h3>Signal Evaluation Logic</h3>
+              <ul>
+                <li>{signalCount} live signals are evaluated each cycle against per-signal predicate rules.</li>
+                <li>Thresholds are checked in severity order, so the strongest matching state wins.</li>
+                <li>The charts now plot the actual threshold-basis metric for the selected signal, not a generic severity score.</li>
+              </ul>
+            </article>
 
-          <article>
-            <h3>Threshold Evaluation</h3>
-            <ul>
-              <li>Rules are parsed by predicate (`gt`, `gte`, `lt`, `lte`) using finite-number validation and tolerance guards.</li>
-              <li>Severity is evaluated in configured order (`black` to `green`) to return the strongest valid match.</li>
-              <li>Missing or invalid metrics fail closed for that rule, reducing false positive escalation.</li>
-            </ul>
-          </article>
+            <article>
+              <h3>What Delta Means</h3>
+              <ul>
+                <li>`Cycle Delta` is the change versus the previous observation for that signal.</li>
+                <li>For vendor fields that are already change-series, such as daily or weekly stock moves, delta is the reported market move itself.</li>
+                <li>Threshold lines use the signal’s monitored metric, which can be level, daily change, daily percent move, divergence, or sentiment score.</li>
+              </ul>
+            </article>
+          </div>
 
-          <article>
-            <h3>Delta Integrity</h3>
-            <ul>
-              <li>Non-finite inputs are sanitized before metric derivation.</li>
-              <li>FX and VIX feeds apply plausibility ranges to avoid fallback contamination from equity-like values.</li>
-              <li>Historical series are persisted each cycle for replay, auditability, and trend analysis.</li>
-              <li>Demo replay mode can ingest free historical feeds (Yahoo + FRED) and simulate trigger paths through time.</li>
-            </ul>
-          </article>
+          <div className="methodology-grid methodology-grid-single">
+            <article>
+              <h3>KPI Threshold Ranges</h3>
+              <div className="kpi-policy-grid">
+                {kpiPolicies.map((policy) => (
+                  <div key={policy.name} className="kpi-policy-card">
+                    <strong>{policy.name}</strong>
+                    <small>{policy.description}</small>
+                    <ul>
+                      {LEVEL_ORDER.map((level) =>
+                        policy.ranges[level] ? <li key={`${policy.name}-${level}`}>{level.toUpperCase()}: {policy.ranges[level]}</li> : null,
+                      )}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </div>
 
-          <article>
-            <h3>Alert Routing Controls</h3>
-            <ul>
-              <li>Notification routing now suppresses repetitive alerts if no material state change occurred.</li>
-              <li>Alerts trigger on escalation-level changes, level transitions at material severities, or significant critical-signal movement.</li>
-              <li>Suppressed-notification decisions are logged to the audit feed for traceability.</li>
-            </ul>
-          </article>
+          <div className="methodology-grid methodology-grid-single">
+            <article>
+              <div className="threshold-table-head">
+                <div>
+                  <h3>Selected Signal Threshold Policy</h3>
+                  <small>
+                    {selectedSignalConfig
+                      ? displaySignalLabel(selectedSignalConfig, selectedSignalId)
+                      : "Select a signal to inspect its threshold logic."}
+                  </small>
+                </div>
+                <label className="threshold-signal-picker">
+                  Signal
+                  <select value={selectedSignalId || signalConfigs[0]?.id || ""} onChange={(event) => onSelectSignal(event.target.value)}>
+                    {signalConfigs.map((config) => (
+                      <option key={config.id} value={config.id}>
+                        {displaySignalLabel(config, config.id)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              <div className="threshold-summary-table">
+                <div className="threshold-summary-row threshold-summary-header">
+                  <span>Level</span>
+                  <span>Rule</span>
+                  <span>Action</span>
+                </div>
+                {LEVEL_ORDER.map((level) => (
+                  <div key={level} className="threshold-summary-row">
+                    <span className={`lvl-text lvl-${level}`}>{level.toUpperCase()}</span>
+                    <span>{ruleSummary(selectedSignalConfig?.thresholds[level], selectedSignalConfig?.unit)}</span>
+                    <span>{String(selectedSignalConfig?.thresholds[level]?.action ?? "none").replaceAll("_", " ")}</span>
+                  </div>
+                ))}
+              </div>
+            </article>
+          </div>
+
+          <div className="methodology-grid methodology-grid-single">
+            <article>
+              <div className="threshold-table-head">
+                <div>
+                  <h3>Live Threshold Control</h3>
+                  <small>Edit operators or values to flip and adjust the green / amber / red policy on the running backend.</small>
+                </div>
+                <div className="threshold-editor-actions">
+                  <button className="btn-strong" disabled={savingThresholds || !selectedSignalId} onClick={() => void handleSave()}>
+                    {savingThresholds ? "Saving..." : "Save Threshold Policy"}
+                  </button>
+                  <button className="btn-muted" disabled={savingThresholds || !selectedSignalId} onClick={() => void handleReset()}>
+                    Reset to Repo Default
+                  </button>
+                </div>
+              </div>
+
+              <div className="threshold-editor-grid">
+                {rows.map((row) => (
+                  <div key={row.level} className="threshold-editor-row">
+                    <div className="threshold-editor-level">
+                      <span className={`pill pill-${row.level}`}>{row.level.toUpperCase()}</span>
+                    </div>
+                    {row.conditions.map((condition, index) => (
+                      <div key={`${row.level}-${index}`} className="threshold-editor-condition">
+                        <select
+                          value={condition.metric}
+                          onChange={(event) => updateCondition(row.level, index as 0 | 1, "metric", event.target.value)}
+                        >
+                          {METRIC_OPTIONS.map((metric) => (
+                            <option key={`${row.level}-${index}-${metric}`} value={metric}>
+                              {metric}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={condition.op}
+                          onChange={(event) => updateCondition(row.level, index as 0 | 1, "op", event.target.value)}
+                        >
+                          {OPERATOR_OPTIONS.map((op) => (
+                            <option key={`${row.level}-${index}-${op}`} value={op}>
+                              {op}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="number"
+                          step="0.01"
+                          value={condition.value}
+                          onChange={(event) => updateCondition(row.level, index as 0 | 1, "value", event.target.value)}
+                          placeholder={index === 0 ? "Required" : "Optional"}
+                        />
+                      </div>
+                    ))}
+                    <input
+                      className="threshold-action-input"
+                      value={row.action}
+                      onChange={(event) => updateAction(row.level, event.target.value)}
+                      placeholder="action"
+                    />
+                  </div>
+                ))}
+              </div>
+
+              {saveMessage ? <p className="methodology-success">{saveMessage}</p> : null}
+              {saveError ? <p className="methodology-error">{saveError}</p> : null}
+            </article>
+          </div>
         </div>
       ) : (
-        <p className="collapsed-hint">Collapsed. Open for full methodology and control rationale.</p>
+        <p className="collapsed-hint">Collapsed. Open for threshold logic, KPI ranges, delta definition, and live threshold controls.</p>
       )}
     </section>
   );

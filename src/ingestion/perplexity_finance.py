@@ -275,9 +275,9 @@ class PerplexityFinanceSource(DataSource):
             {
                 "role": "system",
                 "content": (
-                    "You are Perplexity Sonar Finance Copilot for CIBC Treasury Liquidity Intelligence. "
-                    "Always answer in explicit CIBC context first. "
-                    "Tie analysis to CIBC funding, liquidity, credit-spread, FX, and market-volatility implications. "
+                    "You are an external finance LLM copilot for CFP treasury liquidity monitoring. "
+                    "Answer in explicit monitored-institution context first. "
+                    "Tie analysis to funding, liquidity, credit-spread, FX, and market-volatility implications. "
                     "Use sources from web search, be concise, and clearly separate facts from inference."
                 ),
             },
@@ -293,7 +293,7 @@ class PerplexityFinanceSource(DataSource):
                 "role": "user",
                 "content": (
                     f"{query}\n\n"
-                    "Return: (1) direct CIBC-focused answer, (2) key market drivers, "
+                    "Return: (1) direct monitored-institution answer, (2) key market drivers, "
                     "(3) sentiment classification (bullish/neutral/bearish) with score [-1,1], "
                     "(4) confidence [0,1]."
                 ),

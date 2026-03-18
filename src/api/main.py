@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from src.api.routes import agent, config, dashboard
 from src.api.websocket import router as ws_router
 
-app = FastAPI(title="CIBC Treasury Sentinel", version="0.1.0")
+app = FastAPI(title="CFP Market Monitoring and Escalation Orchestrator", version="0.1.0")
 
 
 def _extract_host(origin_like: str) -> str:

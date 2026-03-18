@@ -27,7 +27,7 @@ export function GroupHealthBoard({ groups, onSelectSignal }: Props) {
             <div>
               <strong>{group.group.replaceAll("_", " ")}</strong>
               <small>
-                {group.non_green}/{group.signals} non-green | avg abs change {group.avg_abs_change.toFixed(2)}
+                {group.non_green}/{group.signals} non-green | avg trigger move {group.avg_abs_change.toFixed(2)}
               </small>
             </div>
             <span className={`pill pill-${group.worst_level}`}>{group.worst_level.toUpperCase()}</span>

@@ -18,7 +18,7 @@ class EmailNotifier:
         msg = EmailMessage()
         msg["To"] = ", ".join(recipients)
         msg["From"] = "treasury-sentinel@cibc.com"
-        msg["Subject"] = f"[CIBC Treasury Sentinel] {escalation_level}"
+        msg["Subject"] = f"[CFP Market Sentinel] {escalation_level}"
 
         hot = [s for s in snapshots if s.level in {"yellow", "orange", "red", "black"}]
         lines = [

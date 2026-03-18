@@ -1,12 +1,12 @@
-# Treasury Monitoring Sentinel
+# CFP Market Monitoring and Escalation Orchestrator
 
 ## Executive Summary
-Treasury Monitoring Sentinel is a live CIBC-focused treasury risk command center that combines:
+CFP Market Monitoring and Escalation Orchestrator is a generalized treasury risk command center that combines:
 - automated market/sentiment signal ingestion,
 - deterministic threshold and escalation logic,
 - historical replay and scenario simulation,
 - interpretation support, and
-- Perplexity Sonar Finance Q&A for market context.
+- an external finance LLM chat tool for market context.
 
 Current production topology:
 - Frontend: Vercel (React + TypeScript)
@@ -14,21 +14,24 @@ Current production topology:
 
 ## Stakeholder Debrief (Executive)
 ### Objective
-Deliver a demo-ready treasury monitoring platform that can show real-time risk posture, explain why alerts are firing, and allow operators to test scenarios and historical pathways.
+Deliver a demo-ready treasury monitoring platform that can show real-time risk posture, explain why alerts are firing, allow operators to adjust threshold policy live, and test both instant stress presets and historical pathways.
 
 ### What Has Been Delivered
 - End-to-end signal pipeline with fallback data sources and derived metrics.
 - Deterministic threshold engine with explicit severity states (`green` -> `black`).
 - Enterprise escalation routing with cooldown suppression and audit logging.
-- Full-width executive UI with clickable matrix, hotspots, group health, history, replay lab, scenario lab, interpretation workbench, Sonar chat, and methodology.
-- Perplexity Sonar integration with conversational context and CIBC-specific query framing.
+- Full-width executive UI with clickable matrix, hotspots, group health, threshold-basis history charts, replay timeline, stress preset lab, interpretation workbench, external LLM tool, and methodology.
+- Live threshold control path for editing, saving, and resetting the green / amber / red / black policy per signal.
+- External finance LLM integration with conversational context and graceful fallback behavior.
 - Historical replay capabilities using both free historical market data and preloaded synthetic demo presets.
 
 ### Stability and Reliability Improvements
 - Added backend fallback behavior to avoid hard failures when live external sources are unavailable.
 - Added preloaded replay presets for smooth demos without waiting for fresh data pulls.
+- Added signal-threshold override persistence and reset endpoints for live demo control.
 - Fixed a production blank-screen regression caused by a chart axis invariant in replay rendering.
 - Hardened replay chart input handling to ignore malformed/non-finite points.
+- Changed boot flow so the dashboard hydrates current stored state first, then refreshes in the background.
 
 ### Current Outcome
 The application is now suitable for stakeholder demos: it loads reliably, supports interactive exploration, and provides multiple paths (live + synthetic) to demonstrate alert behavior over time.
@@ -39,8 +42,9 @@ The application is now suitable for stakeholder demos: it loads reliably, suppor
 - Escalation orchestration with tier actions and suppression controls.
 - Persistent signal/audit history for traceability.
 - Interpretation workflow (local retrieval + deterministic advisory generation; no OpenAI key required).
-- Perplexity Sonar Q&A module with suggested prompts, sentiment metadata, citations, and collapsible rationale.
-- Historical Replay Time Machine with play/step controls and demo presets.
+- External LLM market context module with suggested prompts, sentiment metadata, citations, and collapsible rationale.
+- Historical replay timeline with play/step controls, threshold overlays, and demo presets.
+- Live threshold editor with save/reset controls against the running backend.
 
 ## Live Deployment Model
 ### Frontend (Vercel)
@@ -57,7 +61,7 @@ The application is now suitable for stakeholder demos: it loads reliably, suppor
 - Required env var:
   - `CORS_ALLOW_ORIGINS=https://<your-vercel-domain>`
 - Optional but recommended:
-  - `PPLX_API_KEY=<your-perplexity-key>`
+  - `PPLX_API_KEY=<your-llm-provider-key>`
   - `PPLX_FINANCE_MODEL=sonar-pro`
   - `PPLX_FINANCE_RECENCY=day`
   - `PPLX_FINANCE_TTL_SECONDS=300`
@@ -78,10 +82,12 @@ The application is now suitable for stakeholder demos: it loads reliably, suppor
 ## Demo Flow (Recommended)
 1. Run `Run Live Scan` to refresh current state.
 2. Open `Active Hotspots` and click stressed signals.
-3. Review `Signal History` trends and severity line movement.
-4. In `Historical Replay Time Machine`, choose a preset and step through frames.
-5. Use `Interpretation Agent Workbench` to generate advisory output.
-6. Use `Perplexity Sonar Finance Q&A` for cited market context tied to CIBC.
+3. Review `Signal History` using threshold-basis charts and horizontal threshold lines.
+4. Use `Preloaded Stress Presets` for instant KPI/state demos.
+5. In `Historical Replay Timeline`, choose a preset and step through frames.
+6. Open the methodology panel to review KPI ranges and, if needed, adjust thresholds live.
+7. Use `Interpretation Agent Workbench` to generate advisory output.
+8. Use the `LLM Market Context Tool` for cited external market context tied to the monitored institution.
 
 ## API Endpoints (Operational)
 - `GET /health`
@@ -102,10 +108,12 @@ The application is now suitable for stakeholder demos: it loads reliably, suppor
 - `GET /historical-replay/frame/{frame_index}`
 - `GET /historical-replay/signal/{signal_id}`
 - `POST /perplexity-finance/query`
+- `POST /config/signals/{signal_id}/thresholds`
+- `DELETE /config/signals/{signal_id}/thresholds`
 
-Perplexity behavior:
-- If `PPLX_API_KEY` is valid, queries use live Sonar responses with citations.
-- If Sonar is unavailable, backend returns a graceful local fallback response for demo continuity.
+External LLM behavior:
+- If `PPLX_API_KEY` is valid, queries use the live external finance model with citations.
+- If the provider is unavailable, backend returns a graceful local fallback response for demo continuity.
 
 Note: API root `/` is not a product page. Use `/health` for liveness and `/docs` for Swagger.
 
@@ -152,7 +160,23 @@ curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
 4. Assign severity/action (`green`, `yellow`, `orange`, `red`, `black`).
 5. Compute enterprise escalation tier and action bundle.
 6. Persist signal + audit history for traceability.
-7. Provide interpretation and Sonar context for decision support.
+7. Provide interpretation and external LLM context for decision support.
+
+### Threshold basis and color methodology
+- Each signal is evaluated on its own monitored metric, not always the raw observed value.
+- Example: CDS spreads are evaluated on spread level, FX pairs on percent move, rates on daily change, and sentiment on score.
+- The history and replay charts now plot that monitored metric and draw horizontal threshold lines for the non-green bands.
+- Thresholds are user-adjustable from the methodology panel and persist on the running backend until reset.
+
+### KPI ranges shown in the app
+- `Total Signals`: coverage expectation against configured registry count.
+- `Non-Green Signals`: `green 0-1`, `yellow 2-4`, `orange 5-6`, `red 7-8`, `black 9+`.
+- `Critical Signals`: `green 0`, `yellow 1`, `orange 2`, `red 3`, `black 4+`.
+- `CFP Stress Score`: aggregate weighted severity score with `green 0-3`, `yellow 4-8`, `orange 9-13`, `red 14-18`, `black 19+`.
+
+### Delta definition
+- `Cycle Delta` means change versus the previous observation for the signal.
+- For vendor fields that are already change-series, such as daily or weekly stock moves, the feed value itself is the cycle delta.
 
 ### Signal domains
 - Credit/funding stress
@@ -174,12 +198,12 @@ curl -X POST "http://127.0.0.1:8000/historical-replay/build" \
 ### UI mapping
 - Hero/KPIs: enterprise status and severity concentration.
 - Signal Matrix + Group Health + Hotspots: triage surface.
-- Signal History + Replay Lab: temporal and trigger analysis.
-- Scenario Lab: controlled stress testing.
+- Signal History + Replay Timeline: temporal and trigger analysis using threshold-basis metrics.
+- Preloaded Stress Presets: instant current-state stress testing with expected KPI ranges.
 - Interpretation Workbench: advisory narrative.
 - Audit Feed: governance and traceability.
-- Sonar Finance Q&A: cited external context aligned to CIBC.
-- Methodology Panel: in-app control explanation.
+- LLM Market Context Tool: cited external context aligned to the monitored institution.
+- Methodology Panel: in-app control explanation, KPI ranges, and live threshold editing.
 
 ## Repository Structure
 - `src/api` FastAPI routes and app wiring
@@ -200,7 +224,7 @@ This section is intentionally maintained as a living inventory and will be updat
 - `BOE_SONIA`: Bank of England API (`boe_api`)
 - `BOC_OVERNIGHT`: Bank of Canada API (`boc_api`)
 - `CIBC_STOCK_DAILY`, `CIBC_STOCK_WEEKLY`, `EQUITY_VOL_VIX`, `USDCAD_FX`, `EURCAD_FX`: Yahoo Finance endpoints through Bloomberg/CapIQ fallback wrappers (not direct Bloomberg/CapIQ terminals)
-- Perplexity Sonar Chat (`/perplexity-finance/query`): live Perplexity response when `PPLX_API_KEY` is configured
+- External LLM chat (`/perplexity-finance/query`): live provider response when `PPLX_API_KEY` is configured
 
 ### Synthetic / derived / fallback
 - `CIBC_CDS_5Y`, `RY_CDS_5Y`, `TD_CDS_5Y`, `BNS_CDS_5Y`, `BMO_CDS_5Y`, `NA_CDS_5Y`: synthetic CDS proxy series (no direct live CDS feed yet)

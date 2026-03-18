@@ -6,7 +6,12 @@ type Props = {
 };
 
 function compactPayload(payload: Record<string, unknown>): string {
-  const text = JSON.stringify(payload);
+  const text = JSON.stringify(payload)
+    .replaceAll("CIBC_STOCK_DAILY", "REFERENCE_STOCK_DAILY")
+    .replaceAll("CIBC_STOCK_WEEKLY", "REFERENCE_STOCK_WEEKLY")
+    .replaceAll("CIBC_SECONDARY_SPREAD_3Y", "REFERENCE_SECONDARY_SPREAD_3Y")
+    .replaceAll("CIBC_SECONDARY_SPREAD_5Y", "REFERENCE_SECONDARY_SPREAD_5Y")
+    .replaceAll("FACTIVA_SENTIMENT_CIBC", "LLM_SENTIMENT_ENTITY");
   return text.length > 160 ? `${text.slice(0, 157)}...` : text;
 }
 

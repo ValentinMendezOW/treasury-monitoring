@@ -42,7 +42,7 @@ export function SignalGrid({ signals, selectedSignalId, onSelectSignal }: Props)
               <th>Signal</th>
               <th>Level</th>
               <th>Value</th>
-              <th>Delta</th>
+              <th>Cycle Delta</th>
               <th>Action</th>
               <th>Source</th>
             </tr>
@@ -55,8 +55,8 @@ export function SignalGrid({ signals, selectedSignalId, onSelectSignal }: Props)
                 onClick={() => onSelectSignal(signal.signal_id)}
               >
                 <td>
-                  <strong>{signal.signal_id}</strong>
-                  <small>{signal.name}</small>
+                  <strong>{signal.name}</strong>
+                  <small>{signal.signal_id === "CIBC_CDS_5Y" ? signal.signal_id : signal.source}</small>
                 </td>
                 <td>
                   <span className={`pill pill-${signal.level}`}>{signal.level.toUpperCase()}</span>

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import copy
 import json
+import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -34,9 +36,22 @@ LEVEL_WEIGHT = {
 
 SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
     "idiosyncratic_credit_shock": {
-        "name": "Idiosyncratic Credit Shock",
-        "description": "CIBC credit profile deteriorates relative to peers with sentiment stress.",
+        "name": "Institution Credit Shock",
+        "description": "Anchor credit spread and unsecured funding spreads widen relative to peers while institution sentiment deteriorates.",
         "expected_level": "level_3_CRISIS",
+        "stress_tier": "crisis",
+        "focus_signals": [
+            "CIBC_CDS_5Y",
+            "PEER_CDS_DIVERGENCE",
+            "CIBC_SECONDARY_SPREAD_3Y",
+            "CIBC_SECONDARY_SPREAD_5Y",
+            "FACTIVA_SENTIMENT_CIBC",
+        ],
+        "expected_kpis": {
+            "non_green": "6-9",
+            "critical": "2-4",
+            "stress_score": "12-18",
+        },
         "overrides": {
             "CIBC_CDS_5Y": 330.0,
             "CIBC_STOCK_DAILY": -9.0,
@@ -49,6 +64,19 @@ SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
         "name": "Global Volatility Spike",
         "description": "Cross-asset volatility, rates, and FX move sharply in a short window.",
         "expected_level": "level_2_HEIGHTENED",
+        "stress_tier": "heightened",
+        "focus_signals": [
+            "EQUITY_VOL_VIX",
+            "USDCAD_FX",
+            "EURCAD_FX",
+            "SOFR_RATE",
+            "BOC_OVERNIGHT",
+        ],
+        "expected_kpis": {
+            "non_green": "4-7",
+            "critical": "1-2",
+            "stress_score": "7-12",
+        },
         "overrides": {
             "EQUITY_VOL_VIX": 46.0,
             "USDCAD_FX": 1.46,
@@ -62,6 +90,19 @@ SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
         "name": "EM Contagion Wave",
         "description": "Negative sovereign sentiment propagates into funding and credit channels.",
         "expected_level": "level_2_HEIGHTENED",
+        "stress_tier": "heightened",
+        "focus_signals": [
+            "FACTIVA_SENTIMENT_COUNTRY",
+            "FACTIVA_SENTIMENT_CIBC",
+            "CIBC_CDS_5Y",
+            "USDCAD_FX",
+            "EQUITY_VOL_VIX",
+        ],
+        "expected_kpis": {
+            "non_green": "4-6",
+            "critical": "0-2",
+            "stress_score": "6-10",
+        },
         "overrides": {
             "FACTIVA_SENTIMENT_COUNTRY": -0.82,
             "FACTIVA_SENTIMENT_CIBC": -0.55,
@@ -72,8 +113,22 @@ SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "funding_market_freeze": {
         "name": "Funding Market Freeze",
-        "description": "Rates and spreads gap wider, forcing contingency funding posture.",
+        "description": "Rates and spreads gap wider at the same time, forcing contingency funding posture.",
         "expected_level": "level_3_CRISIS",
+        "stress_tier": "crisis",
+        "focus_signals": [
+            "SOFR_RATE",
+            "BOE_SONIA",
+            "BOC_OVERNIGHT",
+            "CIBC_SECONDARY_SPREAD_5Y",
+            "CIBC_CDS_5Y",
+            "EQUITY_VOL_VIX",
+        ],
+        "expected_kpis": {
+            "non_green": "7-10",
+            "critical": "3-5",
+            "stress_score": "14-20",
+        },
         "overrides": {
             "SOFR_RATE": 6.8,
             "BOE_SONIA": 5.9,
@@ -91,7 +146,11 @@ class TreasurySentinelService:
         self.root = Path(root)
         self.config = ConfigLoader(self.root)
         self.registry = SignalRegistry(self.root / "config" / "signals.yaml")
-        self.signals = self.registry.load()
+        self.base_signals = self.registry.load()
+        self.signals = copy.deepcopy(self.base_signals)
+        self.threshold_override_path = self.root / "data" / "signal_threshold_overrides.json"
+        self._threshold_overrides = self._load_threshold_overrides()
+        self._apply_threshold_overrides()
 
         threshold_cfg = self.config.thresholds()
         level_order = threshold_cfg.get("levels", {}).get("order", ["black", "red", "orange", "yellow", "green"])
@@ -116,6 +175,82 @@ class TreasurySentinelService:
         self._last_cycle: CycleResult | None = None
         self._last_notified_at: datetime | None = None
         self.notification_cooldown_seconds = int(os.getenv("NOTIFICATION_COOLDOWN_SECONDS", "300"))
+
+    def _load_threshold_overrides(self) -> dict[str, dict[str, Any]]:
+        if not self.threshold_override_path.exists():
+            return {}
+        try:
+            with self.threshold_override_path.open("r", encoding="utf-8") as f:
+                payload = json.load(f)
+        except Exception:
+            return {}
+        if not isinstance(payload, dict):
+            return {}
+        normalized: dict[str, dict[str, Any]] = {}
+        for signal_id, thresholds in payload.items():
+            if not isinstance(signal_id, str) or not isinstance(thresholds, dict):
+                continue
+            try:
+                normalized[signal_id] = self._normalize_thresholds(thresholds)
+            except ValueError:
+                continue
+        return normalized
+
+    def _save_threshold_overrides(self) -> None:
+        self.threshold_override_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.threshold_override_path.open("w", encoding="utf-8") as f:
+            json.dump(self._threshold_overrides, f, ensure_ascii=True, indent=2, sort_keys=True)
+
+    def _find_signal_config(self, signal_id: str, signals: list[dict[str, Any]] | None = None) -> dict[str, Any] | None:
+        for signal in signals or self.signals:
+            if signal.get("id") == signal_id:
+                return signal
+        return None
+
+    def _apply_threshold_overrides(self) -> None:
+        for signal in self.signals:
+            signal_id = str(signal.get("id", ""))
+            override = self._threshold_overrides.get(signal_id)
+            if override:
+                signal["thresholds"] = copy.deepcopy(override)
+
+    @staticmethod
+    def _normalize_thresholds(thresholds: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        allowed_levels = {"green", "yellow", "orange", "red", "black"}
+        allowed_ops = {"gt", "gte", "lt", "lte"}
+        normalized: dict[str, dict[str, Any]] = {}
+
+        for level, raw_rule in thresholds.items():
+            if level not in allowed_levels:
+                raise ValueError(f"Unsupported threshold level: {level}")
+            if not isinstance(raw_rule, dict):
+                raise ValueError(f"Threshold rule for {level} must be an object.")
+            normalized_rule: dict[str, Any] = {}
+            for key, value in raw_rule.items():
+                if key == "action":
+                    normalized_rule[key] = str(value).strip() or "none"
+                    continue
+                if "_" not in key:
+                    raise ValueError(f"Threshold key '{key}' must be metric_operator format.")
+                metric_name, op = key.rsplit("_", 1)
+                if not metric_name or op not in allowed_ops:
+                    raise ValueError(f"Unsupported threshold operator in key '{key}'.")
+                try:
+                    numeric_value = float(value)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(f"Threshold value for '{key}' must be numeric.") from exc
+                if not math.isfinite(numeric_value):
+                    raise ValueError(f"Threshold value for '{key}' must be finite.")
+                normalized_rule[key] = numeric_value
+            if "action" not in normalized_rule:
+                normalized_rule["action"] = "none"
+            normalized[level] = normalized_rule
+
+        if not normalized:
+            raise ValueError("Threshold policy cannot be empty.")
+        if "green" not in normalized:
+            raise ValueError("Threshold policy must include a green rule.")
+        return normalized
 
     def _load_historical_replay(self) -> dict[str, Any]:
         if not self.replay_path.exists():
@@ -360,10 +495,48 @@ class TreasurySentinelService:
                 "name": template["name"],
                 "description": template["description"],
                 "expected_level": template.get("expected_level"),
+                "stress_tier": template.get("stress_tier"),
+                "focus_signals": template.get("focus_signals", []),
+                "expected_kpis": template.get("expected_kpis", {}),
                 "overrides": template.get("overrides", {}),
             }
             for scenario_id, template in SCENARIO_TEMPLATES.items()
         ]
+
+    def update_signal_thresholds(self, signal_id: str, thresholds: dict[str, Any]) -> dict[str, object]:
+        signal = self._find_signal_config(signal_id)
+        if signal is None:
+            raise ValueError(f"Unknown signal id: {signal_id}")
+        normalized = self._normalize_thresholds(thresholds)
+        signal["thresholds"] = copy.deepcopy(normalized)
+        self._threshold_overrides[signal_id] = normalized
+        self._save_threshold_overrides()
+        self.audit.log(
+            "signal_thresholds_updated",
+            {
+                "signal_id": signal_id,
+                "levels": list(normalized.keys()),
+            },
+        )
+        return copy.deepcopy(signal)
+
+    def reset_signal_thresholds(self, signal_id: str) -> dict[str, object]:
+        signal = self._find_signal_config(signal_id)
+        if signal is None:
+            raise ValueError(f"Unknown signal id: {signal_id}")
+        base_signal = self._find_signal_config(signal_id, signals=self.base_signals)
+        if base_signal is None:
+            raise ValueError(f"Missing base signal config for: {signal_id}")
+        signal["thresholds"] = copy.deepcopy(base_signal.get("thresholds", {}))
+        self._threshold_overrides.pop(signal_id, None)
+        self._save_threshold_overrides()
+        self.audit.log(
+            "signal_thresholds_reset",
+            {
+                "signal_id": signal_id,
+            },
+        )
+        return copy.deepcopy(signal)
 
     def latest_signals(self) -> list[SignalSnapshot]:
         by_id = self.store.latest_all()
@@ -493,6 +666,7 @@ class TreasurySentinelService:
                 "id": preset_id,
                 "name": str(meta.get("name", preset_id)),
                 "description": str(meta.get("description", "")),
+                "expected_level": str(meta.get("expected_level", "")),
             }
             for preset_id, meta in SYNTHETIC_REPLAY_PRESETS.items()
         ]
@@ -543,10 +717,15 @@ class TreasurySentinelService:
                     {
                         "index": frame.get("index"),
                         "timestamp_utc": frame.get("timestamp_utc"),
+                        "name": snapshot.get("name"),
                         "value": snapshot.get("value"),
+                        "previous_value": snapshot.get("previous_value"),
                         "change": snapshot.get("change"),
+                        "pct_change": snapshot.get("pct_change"),
                         "level": snapshot.get("level"),
                         "action": snapshot.get("action"),
+                        "source": snapshot.get("source"),
+                        "metrics": snapshot.get("metrics", {}),
                     }
                 )
                 break
@@ -599,16 +778,16 @@ class TreasurySentinelService:
         missing_key = "pplx_api_key" in reason_lower or "perplexity_api_key" in reason_lower
         if missing_key:
             answer = (
-                "Perplexity Sonar is not configured on the backend right now, so this response is generated from local "
-                "signal state and fallback sentiment logic. Add PPLX_API_KEY in Render and redeploy to enable live "
-                "Perplexity Finance responses with external citations."
+                "The external finance LLM tool is not configured on the backend right now, so this response is generated "
+                "from local signal state and fallback sentiment logic. Add PPLX_API_KEY in Render and redeploy to enable "
+                "live external market-context responses with citations."
             )
             configuration_hint = (
                 "Set PPLX_API_KEY in Render environment variables and redeploy the API service."
             )
         else:
             answer = (
-                "Perplexity Sonar is temporarily unavailable, so this response is generated from local signal state "
+                "The external finance LLM tool is temporarily unavailable, so this response is generated from local signal state "
                 "and fallback sentiment logic to keep the dashboard usable."
             )
             configuration_hint = (
@@ -639,7 +818,7 @@ class TreasurySentinelService:
     ) -> dict[str, object]:
         source = self.data_sources.get("perplexity_finance")
         if not isinstance(source, PerplexityFinanceSource):
-            raise RuntimeError("Perplexity finance source is not configured.")
+            raise RuntimeError("External finance LLM source is not configured.")
 
         sanitized_history: list[dict[str, str]] = []
         for turn in history or []:

@@ -10,7 +10,7 @@ import { PerplexityFinanceWorkbench } from "./components/PerplexityFinanceWorkbe
 import { ScenarioLab } from "./components/ScenarioLab";
 import { SignalGrid } from "./components/SignalGrid";
 import { SignalHistoryChart } from "./components/SignalHistoryChart";
-import { apiGet, apiPost } from "./lib/api";
+import { apiDelete, apiGet, apiPost } from "./lib/api";
 import "./styles.css";
 import type {
   AuditEvent,
@@ -20,8 +20,11 @@ import type {
   HistoricalReplayPreset,
   HistoricalReplaySignalPoint,
   InterpretationResult,
+  Level,
   ScenarioTemplate,
+  SignalConfig,
   SignalSnapshot,
+  ThresholdRule,
 } from "./types";
 
 const EMPTY_DASHBOARD: DashboardState = {
@@ -45,8 +48,89 @@ const DEFAULT_CUSTOM_OVERRIDES: Record<string, number> = {
   FACTIVA_SENTIMENT_CIBC: -0.65,
 };
 
+type KpiCard = {
+  key: string;
+  label: string;
+  value: number;
+  note: string;
+  level: Level;
+};
+
+type KpiPolicy = {
+  name: string;
+  description: string;
+  ranges: Partial<Record<Level, string>>;
+};
+
+function classifyCount(value: number, bands: { yellow: number; orange: number; red: number; black: number }): Level {
+  if (value >= bands.black) {
+    return "black";
+  }
+  if (value >= bands.red) {
+    return "red";
+  }
+  if (value >= bands.orange) {
+    return "orange";
+  }
+  if (value >= bands.yellow) {
+    return "yellow";
+  }
+  return "green";
+}
+
+function buildKpiPolicies(expectedSignals: number): KpiPolicy[] {
+  const expected = Math.max(1, expectedSignals);
+  const orangeCoverage = Math.max(1, expected - 2);
+  return [
+    {
+      name: "Total Signals",
+      description: "Configured signal coverage loaded into the current dashboard cycle.",
+      ranges: {
+        green: `${expected}`,
+        yellow: `${expected - 1}`,
+        orange: `${orangeCoverage} to ${expected - 2}`,
+        red: `< ${orangeCoverage}`,
+      },
+    },
+    {
+      name: "Non-Green Signals",
+      description: "Signals in yellow/orange/red/black states.",
+      ranges: {
+        green: "0-1",
+        yellow: "2-4",
+        orange: "5-6",
+        red: "7-8",
+        black: "9+",
+      },
+    },
+    {
+      name: "Critical Signals",
+      description: "Signals in red or black states.",
+      ranges: {
+        green: "0",
+        yellow: "1",
+        orange: "2",
+        red: "3",
+        black: "4+",
+      },
+    },
+    {
+      name: "CFP Stress Score",
+      description: "Aggregate severity score using level weights green=0 through black=4.",
+      ranges: {
+        green: "0-3",
+        yellow: "4-8",
+        orange: "9-13",
+        red: "14-18",
+        black: "19+",
+      },
+    },
+  ];
+}
+
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardState>(EMPTY_DASHBOARD);
+  const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [scenarioTemplates, setScenarioTemplates] = useState<ScenarioTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
@@ -57,6 +141,7 @@ export default function App() {
   const [runningCycle, setRunningCycle] = useState(false);
   const [runningScenario, setRunningScenario] = useState(false);
   const [runningAgent, setRunningAgent] = useState(false);
+  const [savingThresholds, setSavingThresholds] = useState(false);
   const [lastRefresh, setLastRefresh] = useState("");
   const [error, setError] = useState("");
   const [replayFrames, setReplayFrames] = useState<HistoricalReplayFrame[]>([]);
@@ -70,8 +155,14 @@ export default function App() {
   const [playingReplay, setPlayingReplay] = useState(false);
   const cycleRequestInFlightRef = useRef(false);
   const replayBuildInFlightRef = useRef(false);
+  const signalHistoryRequestRef = useRef(0);
+  const replaySignalRequestRef = useRef(0);
 
   const signals = dashboard.signals;
+  const selectedSignalConfig = useMemo(
+    () => signalConfigs.find((config) => config.id === selectedSignalId) ?? null,
+    [selectedSignalId, signalConfigs],
+  );
 
   const kpis = useMemo(() => {
     const nonGreen = signals.filter((signal) => signal.level !== "green").length;
@@ -88,22 +179,82 @@ export default function App() {
     };
   }, [signals]);
 
+  const kpiCards = useMemo<KpiCard[]>(() => {
+    const expectedSignals = Math.max(signalConfigs.length, signals.length, 1);
+    return [
+      {
+        key: "total",
+        label: "Total Signals",
+        value: kpis.total,
+        note: "Registry coverage",
+        level:
+          kpis.total >= expectedSignals
+            ? "green"
+            : kpis.total >= expectedSignals - 1
+              ? "yellow"
+              : kpis.total >= Math.max(1, expectedSignals - 3)
+                ? "orange"
+                : "red",
+      },
+      {
+        key: "non-green",
+        label: "Non-Green Signals",
+        value: kpis.nonGreen,
+        note: "Requires monitoring",
+        level: classifyCount(kpis.nonGreen, { yellow: 2, orange: 5, red: 7, black: 9 }),
+      },
+      {
+        key: "critical",
+        label: "Critical Signals",
+        value: kpis.critical,
+        note: "Red / black status",
+        level: classifyCount(kpis.critical, { yellow: 1, orange: 2, red: 3, black: 4 }),
+      },
+      {
+        key: "stress",
+        label: "CFP Stress Score",
+        value: kpis.severity,
+        note: "Aggregate severity",
+        level: classifyCount(kpis.severity, { yellow: 4, orange: 9, red: 14, black: 19 }),
+      },
+    ];
+  }, [kpis, signalConfigs.length, signals.length]);
+
+  const kpiPolicies = useMemo(() => buildKpiPolicies(Math.max(signalConfigs.length, 19)), [signalConfigs.length]);
+
+  async function loadSignalConfigs(): Promise<void> {
+    const configs = await apiGet<SignalConfig[]>("/config/signals", { retries: 2 });
+    setSignalConfigs(configs);
+  }
+
+  async function loadScenarioTemplates(): Promise<void> {
+    const templates = await apiGet<ScenarioTemplate[]>("/scenario-templates");
+    setScenarioTemplates(templates);
+    setSelectedTemplateId((current) => current || templates[0]?.id || "");
+  }
+
   async function fetchSignalHistory(signalId: string): Promise<void> {
+    const requestId = ++signalHistoryRequestRef.current;
     if (!signalId) {
       setSignalHistory([]);
       return;
     }
     const history = await apiGet<SignalSnapshot[]>(`/history/signals/${signalId}?limit=150`);
-    setSignalHistory(history);
+    if (requestId === signalHistoryRequestRef.current) {
+      setSignalHistory(history);
+    }
   }
 
   async function fetchReplaySignal(signalId: string): Promise<void> {
+    const requestId = ++replaySignalRequestRef.current;
     if (!signalId) {
       setReplaySignalPoints([]);
       return;
     }
     const points = await apiGet<HistoricalReplaySignalPoint[]>(`/historical-replay/signal/${signalId}?limit=500`);
-    setReplaySignalPoints(points);
+    if (requestId === replaySignalRequestRef.current) {
+      setReplaySignalPoints(points);
+    }
   }
 
   async function hydrateReplay(): Promise<number> {
@@ -126,11 +277,8 @@ export default function App() {
     const fallbackSignal =
       selectedSignalId || frames[frames.length - 1]?.hotspots[0]?.signal_id || dashboard.signals[0]?.signal_id || "";
     if (fallbackSignal) {
-      if (fallbackSignal !== selectedSignalId) {
-        setSelectedSignalId(fallbackSignal);
-        await fetchSignalHistory(fallbackSignal);
-      }
-      await fetchReplaySignal(fallbackSignal);
+      setSelectedSignalId((current) => current || fallbackSignal);
+      await Promise.all([fetchSignalHistory(fallbackSignal), fetchReplaySignal(fallbackSignal)]);
     }
     return frames.length;
   }
@@ -183,7 +331,7 @@ export default function App() {
         {
           days: 260,
           refresh_market_data: false,
-          prefer_synthetic: true,
+          prefer_synthetic: false,
           synthetic_preset: selectedReplayPreset,
         },
         { timeoutMs: 120000, retries: 2 },
@@ -197,7 +345,7 @@ export default function App() {
     }
   }
 
-  async function hydrateDashboard(): Promise<void> {
+  async function hydrateDashboard(): Promise<DashboardState> {
     const [state, audit] = await Promise.all([
       apiGet<DashboardState>("/dashboard-state"),
       apiGet<AuditEvent[]>("/audit-feed?limit=80"),
@@ -208,14 +356,13 @@ export default function App() {
     setLastRefresh(new Date().toLocaleTimeString());
 
     const preferred = selectedSignalId || state.active_hotspots[0]?.signal_id || state.signals[0]?.signal_id || "";
-    if (preferred && preferred !== selectedSignalId) {
-      setSelectedSignalId(preferred);
-      await fetchSignalHistory(preferred);
-      return;
-    }
     if (preferred) {
+      if (preferred !== selectedSignalId) {
+        setSelectedSignalId(preferred);
+      }
       await fetchSignalHistory(preferred);
     }
+    return state;
   }
 
   async function runLiveCycle(): Promise<void> {
@@ -227,9 +374,13 @@ export default function App() {
     setError("");
     let cycleError: string | null = null;
     try {
-      await apiPost("/run-cycle", {
-        route_notifications: false,
-      }, { timeoutMs: 90000, retries: 2 });
+      await apiPost(
+        "/run-cycle",
+        {
+          route_notifications: false,
+        },
+        { timeoutMs: 90000, retries: 2 },
+      );
     } catch (err) {
       cycleError = err instanceof Error ? err.message : "Failed to run live cycle.";
     }
@@ -259,10 +410,14 @@ export default function App() {
     setRunningScenario(true);
     setError("");
     try {
-      await apiPost("/run-cycle", {
-        route_notifications: false,
-        scenario_id: selectedTemplateId,
-      }, { timeoutMs: 90000, retries: 2 });
+      await apiPost(
+        "/run-cycle",
+        {
+          route_notifications: false,
+          scenario_id: selectedTemplateId,
+        },
+        { timeoutMs: 90000, retries: 2 },
+      );
       await hydrateDashboard();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run template scenario.");
@@ -280,10 +435,14 @@ export default function App() {
     setRunningScenario(true);
     setError("");
     try {
-      await apiPost("/run-cycle", {
-        route_notifications: false,
-        overrides: customOverrides,
-      }, { timeoutMs: 90000, retries: 2 });
+      await apiPost(
+        "/run-cycle",
+        {
+          route_notifications: false,
+          overrides: customOverrides,
+        },
+        { timeoutMs: 90000, retries: 2 },
+      );
       await hydrateDashboard();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run custom scenario.");
@@ -297,9 +456,13 @@ export default function App() {
     setRunningAgent(true);
     setError("");
     try {
-      const result = await apiPost<InterpretationResult>("/interpret", {
-        signal_id: selectedSignalId || null,
-      }, { timeoutMs: 90000, retries: 2 });
+      const result = await apiPost<InterpretationResult>(
+        "/interpret",
+        {
+          signal_id: selectedSignalId || null,
+        },
+        { timeoutMs: 90000, retries: 2 },
+      );
       setAgentResult(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run interpretation agent.");
@@ -317,23 +480,72 @@ export default function App() {
 
   async function onSelectSignal(signalId: string): Promise<void> {
     setSelectedSignalId(signalId);
-    await fetchSignalHistory(signalId);
-    if (replayFrames.length) {
-      await fetchReplaySignal(signalId);
+    await Promise.all([
+      fetchSignalHistory(signalId),
+      replayFrames.length ? fetchReplaySignal(signalId) : Promise.resolve(),
+    ]);
+  }
+
+  async function saveThresholdPolicy(
+    signalId: string,
+    thresholds: Partial<Record<Level, ThresholdRule>>,
+  ): Promise<void> {
+    setSavingThresholds(true);
+    setError("");
+    try {
+      await apiPost(`/config/signals/${signalId}/thresholds`, { thresholds }, { timeoutMs: 45000, retries: 1 });
+      await loadSignalConfigs();
+      await runLiveCycle();
+      if (replayFrames.length) {
+        await loadDemoReplay();
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to save threshold policy.";
+      setError(message);
+      throw err instanceof Error ? err : new Error(message);
+    } finally {
+      setSavingThresholds(false);
+    }
+  }
+
+  async function resetThresholdPolicy(signalId: string): Promise<void> {
+    setSavingThresholds(true);
+    setError("");
+    try {
+      await apiDelete(`/config/signals/${signalId}/thresholds`, { timeoutMs: 45000, retries: 1 });
+      await loadSignalConfigs();
+      await runLiveCycle();
+      if (replayFrames.length) {
+        await loadDemoReplay();
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to reset threshold policy.";
+      setError(message);
+      throw err instanceof Error ? err : new Error(message);
+    } finally {
+      setSavingThresholds(false);
     }
   }
 
   useEffect(() => {
     const boot = async () => {
       try {
-        const templates = await apiGet<ScenarioTemplate[]>("/scenario-templates");
-        setScenarioTemplates(templates);
-        setSelectedTemplateId(templates[0]?.id ?? "");
-        await loadReplayPresets();
+        await Promise.all([loadScenarioTemplates(), loadReplayPresets(), loadSignalConfigs()]);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load scenario templates.");
+        setError(err instanceof Error ? err.message : "Failed to load dashboard configuration.");
       }
-      await runLiveCycle();
+      let currentSignalCount = 0;
+      try {
+        const currentState = await hydrateDashboard();
+        currentSignalCount = currentState.signals.length;
+      } catch {
+        // If there is no readable current state yet, bootstrap via a live cycle below.
+      }
+      if (currentSignalCount === 0) {
+        await runLiveCycle();
+      } else {
+        void runLiveCycle();
+      }
       try {
         const frames = await hydrateReplay();
         if (!frames) {
@@ -343,7 +555,7 @@ export default function App() {
         try {
           await loadDemoReplay();
         } catch {
-          // Replay is optional for first-load.
+          // Replay is optional on initial load.
         }
       }
     };
@@ -354,7 +566,7 @@ export default function App() {
       if (!cycleRequestInFlightRef.current && !replayBuildInFlightRef.current) {
         void runLiveCycle();
       }
-    }, 20000);
+    }, 25000);
 
     return () => window.clearInterval(timer);
   }, []);
@@ -390,26 +602,13 @@ export default function App() {
       />
 
       <section className="kpi-band">
-        <article className="kpi-card">
-          <small>Total Signals</small>
-          <strong>{kpis.total}</strong>
-          <span>Registry coverage</span>
-        </article>
-        <article className="kpi-card">
-          <small>Non-Green Signals</small>
-          <strong>{kpis.nonGreen}</strong>
-          <span>Requires monitoring</span>
-        </article>
-        <article className="kpi-card">
-          <small>Critical Signals</small>
-          <strong>{kpis.critical}</strong>
-          <span>Red/Black status</span>
-        </article>
-        <article className="kpi-card">
-          <small>Enterprise Stress Score</small>
-          <strong>{kpis.severity}</strong>
-          <span>Aggregate severity</span>
-        </article>
+        {kpiCards.map((card) => (
+          <article key={card.key} className={`kpi-card kpi-card-${card.level}`}>
+            <small>{card.label}</small>
+            <strong>{card.value}</strong>
+            <span>{card.note}</span>
+          </article>
+        ))}
       </section>
 
       {error ? <div className="error-banner">{error}</div> : null}
@@ -442,6 +641,8 @@ export default function App() {
       <section className="row-full">
         <SignalHistoryChart
           signalId={selectedSignalId}
+          signalConfig={selectedSignalConfig}
+          signalConfigs={signalConfigs}
           points={signalHistory}
           signals={dashboard.signals}
           onSelectSignal={(id) => {
@@ -456,6 +657,7 @@ export default function App() {
           selectedTemplateId={selectedTemplateId}
           customOverrides={customOverrides}
           running={runningScenario}
+          signalConfigs={signalConfigs}
           onSelectTemplate={setSelectedTemplateId}
           onRunTemplate={() => {
             void runScenarioTemplate();
@@ -473,11 +675,9 @@ export default function App() {
           signalPoints={replaySignalPoints}
           selectedFrameIndex={selectedReplayFrameIndex}
           selectedSignalId={selectedSignalId}
-          availableSignalIds={
-            dashboard.signals.length
-              ? dashboard.signals.map((signal) => signal.signal_id)
-              : (replayMeta?.signals ?? [])
-          }
+          selectedSignalConfig={selectedSignalConfig}
+          signalConfigs={signalConfigs}
+          availableSignalIds={signalConfigs.length ? signalConfigs.map((config) => config.id) : replayMeta?.signals ?? []}
           demoPresets={replayPresets}
           selectedDemoPreset={selectedReplayPreset}
           building={buildingReplay}
@@ -532,7 +732,19 @@ export default function App() {
       </section>
 
       <section className="row-full">
-        <MethodologyPanel signalCount={dashboard.signals.length} />
+        <MethodologyPanel
+          signalCount={dashboard.signals.length}
+          signalConfigs={signalConfigs}
+          selectedSignalId={selectedSignalId}
+          selectedSignalConfig={selectedSignalConfig}
+          kpiPolicies={kpiPolicies}
+          savingThresholds={savingThresholds}
+          onSelectSignal={(id) => {
+            void onSelectSignal(id);
+          }}
+          onSaveThresholds={saveThresholdPolicy}
+          onResetThresholds={resetThresholdPolicy}
+        />
       </section>
     </main>
   );

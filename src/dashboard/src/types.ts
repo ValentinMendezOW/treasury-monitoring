@@ -1,5 +1,19 @@
 export type Level = "green" | "yellow" | "orange" | "red" | "black";
 
+export type ThresholdRule = Record<string, number | string>;
+
+export type SignalConfig = {
+  id: string;
+  name: string;
+  description?: string;
+  source: string;
+  fallback_source?: string;
+  frequency?: string;
+  unit?: string;
+  direction?: string;
+  thresholds: Partial<Record<Level, ThresholdRule>>;
+};
+
 export type SignalSnapshot = {
   signal_id: string;
   name: string;
@@ -65,6 +79,9 @@ export type ScenarioTemplate = {
   name: string;
   description: string;
   expected_level: string;
+  stress_tier?: string;
+  focus_signals?: string[];
+  expected_kpis?: Record<string, string>;
   overrides: Record<string, number>;
 };
 
@@ -89,6 +106,7 @@ export type HistoricalReplayPreset = {
   id: string;
   name: string;
   description: string;
+  expected_level?: string;
 };
 
 export type HistoricalReplayHotspot = {
@@ -116,10 +134,15 @@ export type HistoricalReplayFrameDetail = HistoricalReplayFrame & {
 export type HistoricalReplaySignalPoint = {
   index: number;
   timestamp_utc: string;
+  name?: string;
   value: number;
+  previous_value?: number | null;
   change: number;
+  pct_change?: number;
   level: Level;
   action: string;
+  source?: string;
+  metrics?: Record<string, number>;
 };
 
 export type PerplexityFinanceAnswer = {

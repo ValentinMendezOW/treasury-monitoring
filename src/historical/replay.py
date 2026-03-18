@@ -28,21 +28,24 @@ LEVEL_WEIGHT = {
 SYNTHETIC_REPLAY_PRESETS: dict[str, dict[str, float | str]] = {
     "stable_drift": {
         "name": "Stable Drift",
-        "description": "Low-volatility baseline with mild credit drift.",
+        "description": "Low-volatility baseline with mild credit drift and scattered yellow alerts.",
         "stress_bias": 0.9,
         "volatility": 0.8,
+        "expected_level": "level_1_ELEVATED",
     },
     "credit_stress_wave": {
         "name": "Credit Stress Wave",
-        "description": "Sustained credit widening and elevated macro stress.",
+        "description": "Sustained credit widening, weaker sentiment, and elevated macro stress.",
         "stress_bias": 2.2,
         "volatility": 1.35,
+        "expected_level": "level_2_HEIGHTENED",
     },
     "funding_squeeze": {
         "name": "Funding Squeeze",
-        "description": "Acute liquidity shock with FX/rates dislocation.",
+        "description": "Acute liquidity shock with FX/rates dislocation and escalating funding actions.",
         "stress_bias": 3.1,
         "volatility": 1.95,
+        "expected_level": "level_3_CRISIS",
     },
 }
 
@@ -435,9 +438,10 @@ class HistoricalReplayBuilder:
         prev_levels: dict[str, str] = {}
         for index, row in enumerate(timeline):
             timestamp_utc = str(row["timestamp_utc"])
+            timestamp_dt = datetime.fromisoformat(timestamp_utc.replace("Z", "+00:00"))
             overrides = dict(row["overrides"])
             generated = await processor.process(overrides=overrides)
-            snapshots = [snapshot.model_copy(update={"timestamp_utc": timestamp_utc}) for snapshot in generated]
+            snapshots = [snapshot.model_copy(update={"timestamp_utc": timestamp_dt}) for snapshot in generated]
 
             escalation_level, actions, counts = self.escalation_engine.compute(snapshots)
 

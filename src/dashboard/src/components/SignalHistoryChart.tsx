@@ -1,16 +1,17 @@
-import React from "react";
+import React, { useMemo } from "react";
 import {
   Area,
   CartesianGrid,
-  Legend,
+  ComposedChart,
   Line,
-  LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from "recharts";
-import type { SignalSnapshot } from "../types";
+import { derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
+import type { SignalConfig, SignalSnapshot } from "../types";
 
 const levelScore: Record<string, number> = {
   green: 0,
@@ -20,89 +21,157 @@ const levelScore: Record<string, number> = {
   black: 4,
 };
 
+const thresholdColor: Record<string, string> = {
+  yellow: "#c88500",
+  orange: "#dc6d1f",
+  red: "#c92844",
+  black: "#111927",
+};
+
 type Props = {
   signalId: string;
+  signalConfig: SignalConfig | null;
+  signalConfigs: SignalConfig[];
   points: SignalSnapshot[];
   signals: SignalSnapshot[];
   onSelectSignal: (signalId: string) => void;
 };
 
-export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }: Props) {
+function formatNumber(value: number | null, decimals = 4): string {
+  if (value === null || !Number.isFinite(value)) {
+    return "-";
+  }
+  return value.toFixed(decimals);
+}
+
+export function SignalHistoryChart({
+  signalId,
+  signalConfig,
+  signalConfigs,
+  points,
+  signals,
+  onSelectSignal,
+}: Props) {
+  const primaryMetric = derivePrimaryMetric(signalConfig);
   const selectedSignal = signals.find((signal) => signal.signal_id === signalId) ?? null;
-  const data = points.map((point) => ({
-    t: new Date(point.timestamp_utc).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }),
-    value: point.value,
-    change: point.change,
-    severity: levelScore[point.level] ?? 0,
-  }));
-  const maxAbsChange = points.length ? Math.max(...points.map((point) => Math.abs(point.change))) : 0;
-  const changeAxisExtent = Math.max(maxAbsChange * 1.2, 0.02);
 
-  const rankedSignals = [...signals]
-    .sort((a, b) => {
-      const bySeverity = (levelScore[b.level] ?? 0) - (levelScore[a.level] ?? 0);
-      if (bySeverity !== 0) {
-        return bySeverity;
-      }
-      return Math.abs(b.change) - Math.abs(a.change);
-    })
-    .slice(0, 16);
+  const data = useMemo(
+    () =>
+      points
+        .map((point) => {
+          const plotMetric = metricValue(point, primaryMetric);
+          return {
+            t: new Date(point.timestamp_utc).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            }),
+            ts: point.timestamp_utc,
+            value: point.value,
+            change: point.change,
+            plotMetric,
+            level: point.level,
+          };
+        })
+        .filter((point) => point.plotMetric !== null),
+    [points, primaryMetric],
+  );
 
+  const rankedSignals = useMemo(
+    () =>
+      [...signals]
+        .sort((a, b) => {
+          const bySeverity = (levelScore[b.level] ?? 0) - (levelScore[a.level] ?? 0);
+          if (bySeverity !== 0) {
+            return bySeverity;
+          }
+          return Math.abs(b.change) - Math.abs(a.change);
+        })
+        .slice(0, 16),
+    [signals],
+  );
+
+  const chartLines = thresholdLines(signalConfig).filter((line) => line.level !== "black");
   const latest = points.length ? points[points.length - 1] : null;
   const previous = points.length > 1 ? points[points.length - 2] : null;
-  const windowHigh = points.length ? Math.max(...points.map((point) => point.value)) : 0;
-  const windowLow = points.length ? Math.min(...points.map((point) => point.value)) : 0;
+  const latestMetric = latest ? metricValue(latest, primaryMetric) : null;
+  const metricSeries = data.map((point) => point.plotMetric as number);
+  const windowHigh = metricSeries.length ? Math.max(...metricSeries) : null;
+  const windowLow = metricSeries.length ? Math.min(...metricSeries) : null;
+  const signalLabel = displaySignalLabel(signalConfig, signalId);
+
+  const configMap = useMemo(
+    () => new Map(signalConfigs.map((config) => [config.id, config])),
+    [signalConfigs],
+  );
 
   return (
     <section className="panel chart-panel history-revamp">
       <div className="section-head">
         <h2>Signal History</h2>
-        <span>Historical trend and trigger behavior</span>
+        <span>Threshold-basis trend with live band overlays</span>
       </div>
       <p className="history-selected">
-        {selectedSignal ? `${selectedSignal.name} (${selectedSignal.signal_id})` : "Select a signal from matrix/hotspots/groups"}
+        {selectedSignal
+          ? `${signalLabel} • plotted on ${metricLabel(primaryMetric, signalConfig?.unit)}`
+          : "Select a signal from the matrix, hotspots, or groups"}
       </p>
 
-      <div className="history-stats">
+      <div className="history-stats history-stats-six">
         <article>
-          <small>Latest Value</small>
+          <small>Current Value</small>
           <strong>{latest ? latest.value.toFixed(4) : "-"}</strong>
         </article>
         <article>
-          <small>Latest Delta</small>
+          <small>{metricLabel(primaryMetric, signalConfig?.unit)}</small>
+          <strong>{formatNumber(latestMetric)}</strong>
+        </article>
+        <article>
+          <small>Cycle Delta</small>
           <strong>{latest ? `${latest.change >= 0 ? "+" : ""}${latest.change.toFixed(4)}` : "-"}</strong>
-        </article>
-        <article>
-          <small>Window High</small>
-          <strong>{points.length ? windowHigh.toFixed(4) : "-"}</strong>
-        </article>
-        <article>
-          <small>Window Low</small>
-          <strong>{points.length ? windowLow.toFixed(4) : "-"}</strong>
         </article>
         <article>
           <small>Previous Value</small>
           <strong>{previous ? previous.value.toFixed(4) : "-"}</strong>
         </article>
+        <article>
+          <small>Window High</small>
+          <strong>{formatNumber(windowHigh)}</strong>
+        </article>
+        <article>
+          <small>Window Low</small>
+          <strong>{formatNumber(windowLow)}</strong>
+        </article>
       </div>
 
       <div className="signal-rail">
-        {rankedSignals.map((signal) => (
-          <button
-            key={signal.signal_id}
-            className={`signal-chip ${signal.signal_id === signalId ? "active" : ""}`}
-            onClick={() => onSelectSignal(signal.signal_id)}
-            title={`${signal.signal_id} — ${signal.name}`}
-          >
-            <span className="chip-title">{signal.name}</span>
-            <small className="chip-id">{signal.signal_id}</small>
-            <small className={`lvl-text lvl-${signal.level}`}>{signal.level.toUpperCase()}</small>
-          </button>
+        {rankedSignals.map((signal) => {
+          const config = configMap.get(signal.signal_id) ?? null;
+          return (
+            <button
+              key={signal.signal_id}
+              className={`signal-chip ${signal.signal_id === signalId ? "active" : ""}`}
+              onClick={() => onSelectSignal(signal.signal_id)}
+              title={displaySignalLabel(config, signal.signal_id)}
+            >
+              <span className="chip-title">{displaySignalLabel(config, signal.signal_id)}</span>
+              <small className="chip-id">{metricLabel(derivePrimaryMetric(config), config?.unit)}</small>
+              <small className={`lvl-text lvl-${signal.level}`}>{signal.level.toUpperCase()}</small>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="chart-legend-inline">
+        {chartLines.map((line) => (
+          <span key={line.level} className={`threshold-tag threshold-tag-${line.level}`}>
+            {line.level.toUpperCase()} @ {line.value.toFixed(2)}
+          </span>
         ))}
       </div>
 
-      <ResponsiveContainer width="100%" height={340}>
-        <LineChart data={data} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
+      <ResponsiveContainer width="100%" height={360}>
+        <ComposedChart data={data} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
           <defs>
             <linearGradient id="historyArea" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.24} />
@@ -111,15 +180,48 @@ export function SignalHistoryChart({ signalId, points, signals, onSelectSignal }
           </defs>
           <CartesianGrid strokeDasharray="4 6" stroke="#d7dce7" />
           <XAxis dataKey="t" tick={{ fontSize: 12 }} minTickGap={28} />
-          <YAxis yAxisId="left" tick={{ fontSize: 12 }} />
-          <YAxis yAxisId="change" hide domain={[-changeAxisExtent, changeAxisExtent]} />
-          <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12 }} domain={[0, 4]} />
-          <Tooltip />
-          <Legend />
-          <Area yAxisId="left" type="monotone" dataKey="value" stroke="#1d4ed8" fill="url(#historyArea)" />
-          <Line yAxisId="change" type="monotone" dataKey="change" stroke="#0f766e" dot={false} strokeWidth={2} />
-          <Line yAxisId="right" type="stepAfter" dataKey="severity" stroke="#be123c" dot={false} strokeWidth={2} />
-        </LineChart>
+          <YAxis tick={{ fontSize: 12 }} />
+          <Tooltip
+            formatter={(value, name) => [Number(value).toFixed(4), name]}
+            labelFormatter={(value, payload) => {
+              const point = payload?.[0]?.payload;
+              if (point?.ts) {
+                return new Date(point.ts).toLocaleString();
+              }
+              return String(value);
+            }}
+          />
+          {chartLines.map((line) => (
+            <ReferenceLine
+              key={line.level}
+              y={line.value}
+              stroke={thresholdColor[line.level] ?? "#10253a"}
+              strokeDasharray="6 4"
+              label={{
+                value: line.level.toUpperCase(),
+                position: "insideTopRight",
+                fill: thresholdColor[line.level] ?? "#10253a",
+                fontSize: 11,
+              }}
+            />
+          ))}
+          <Area
+            type="monotone"
+            dataKey="plotMetric"
+            name={metricLabel(primaryMetric, signalConfig?.unit)}
+            stroke="#1d4ed8"
+            fill="url(#historyArea)"
+            strokeWidth={2.5}
+          />
+          <Line
+            type="monotone"
+            dataKey="plotMetric"
+            stroke="#1d4ed8"
+            dot={false}
+            strokeWidth={2.4}
+            name={metricLabel(primaryMetric, signalConfig?.unit)}
+          />
+        </ComposedChart>
       </ResponsiveContainer>
     </section>
   );

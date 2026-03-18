@@ -1,1 +1,1 @@
-"""CIBC Treasury Sentinel package."""
+"""CFP Market Monitoring package."""
