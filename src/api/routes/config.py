@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from src.api.dependencies import get_service
 from src.app_service import TreasurySentinelService
+from src.source_labels import display_source_name
 
 
 router = APIRouter(prefix="/config", tags=["config"])
@@ -18,7 +19,14 @@ class UpdateSignalThresholdsRequest(BaseModel):
 
 @router.get("/signals")
 def get_signal_config(service: TreasurySentinelService = Depends(get_service)) -> list[dict[str, object]]:
-    return service.signals
+    output: list[dict[str, object]] = []
+    for signal in service.signals:
+        row = dict(signal)
+        row["source"] = display_source_name(str(signal.get("source", "")))
+        if signal.get("fallback_source"):
+            row["fallback_source"] = display_source_name(str(signal.get("fallback_source", "")))
+        output.append(row)
+    return output
 
 
 @router.get("/identity")

@@ -7,6 +7,7 @@ from typing import Any
 
 from src.ingestion.base import DataSource
 from src.models import SignalSnapshot
+from src.source_labels import display_source_name
 from src.signals.state import SignalStateMachine
 from src.signals.timeseries import TimeSeriesStore
 from src.thresholds.evaluator import ThresholdEvaluator
@@ -149,7 +150,7 @@ class SignalProcessor:
                 pct_change=float(pct_change),
                 level=level,
                 action=action,
-                source=source_used,
+                source=display_source_name(source_used),
                 metrics=metrics,
             )
             self.state_machine.update(signal_id, level)
@@ -174,7 +175,7 @@ class SignalProcessor:
                 pct_change=float(pct_change),
                 level=level,
                 action=action,
-                source="computed",
+                source=display_source_name("computed"),
                 metrics=metrics,
             )
             self.state_machine.update(signal_id, level)
