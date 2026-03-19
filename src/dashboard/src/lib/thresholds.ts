@@ -14,6 +14,15 @@ export type ThresholdCondition = {
   value: number;
 };
 
+export type ThresholdDistance = {
+  metric: string;
+  current: number | null;
+  higherLevel: Level | null;
+  lowerLevel: Level | null;
+  higherDistance: number | null;
+  lowerDistance: number | null;
+};
+
 export type ThresholdEditorCondition = {
   metric: string;
   op: ThresholdOperator;
@@ -195,9 +204,28 @@ export function metricValue(point: ThresholdPoint, metric: string): number | nul
   return finiteOrNull(point.value);
 }
 
-function thresholdOrientation(config: SignalConfig | null): "higher" | "lower" {
+function thresholdOrientation(config: SignalConfig | null, metric: string): "higher" | "lower" {
   if (!config) {
     return "higher";
+  }
+  let gtLike = 0;
+  let ltLike = 0;
+  for (const level of ALERT_LEVELS) {
+    const conditions = conditionsFromRule(config.thresholds[level]).filter((item) => item.metric === metric);
+    for (const condition of conditions) {
+      if (condition.op === "gt" || condition.op === "gte") {
+        gtLike += 1;
+      }
+      if (condition.op === "lt" || condition.op === "lte") {
+        ltLike += 1;
+      }
+    }
+  }
+  if (gtLike > ltLike) {
+    return "higher";
+  }
+  if (ltLike > gtLike) {
+    return "lower";
   }
   const direction = (config.direction ?? "").toLowerCase();
   if (direction === "negative_is_bad") {
@@ -211,7 +239,7 @@ export function thresholdLines(config: SignalConfig | null): Array<{ level: Leve
     return [];
   }
   const metric = derivePrimaryMetric(config);
-  const orientation = thresholdOrientation(config);
+  const orientation = thresholdOrientation(config, metric);
 
   return ALERT_LEVELS.map((level) => {
     const conditions = conditionsFromRule(config.thresholds[level]).filter((item) => item.metric === metric);
@@ -225,19 +253,74 @@ export function thresholdLines(config: SignalConfig | null): Array<{ level: Leve
     if (orientation === "higher") {
       if (gtLike.length) {
         value = Math.min(...gtLike);
-      } else if (ltLike.length) {
-        value = Math.max(...ltLike);
       }
     } else {
       if (ltLike.length) {
         value = Math.max(...ltLike);
-      } else if (gtLike.length) {
-        value = Math.min(...gtLike);
       }
     }
 
     return value === null ? null : { level, value };
   }).filter((item): item is { level: Level; value: number } => item !== null);
+}
+
+export function thresholdDistances(point: ThresholdPoint, config: SignalConfig | null): ThresholdDistance {
+  const metric = derivePrimaryMetric(config);
+  const current = metricValue(point, metric);
+  const boundaries = thresholdLines(config);
+  const boundaryMap = new Map(boundaries.map((line) => [line.level, line.value]));
+  const orientation = thresholdOrientation(config, metric);
+  const currentLevel = point.level;
+
+  const alertIndex = ALERT_LEVELS.indexOf(currentLevel);
+  const currentBoundary =
+    currentLevel === "green" || currentLevel === "black"
+      ? boundaryMap.get(currentLevel === "black" ? "black" : "yellow") ?? null
+      : boundaryMap.get(currentLevel) ?? null;
+  const nextHigherLevel =
+    currentLevel === "green"
+      ? ALERT_LEVELS[0]
+      : alertIndex >= 0 && alertIndex < ALERT_LEVELS.length - 1
+        ? ALERT_LEVELS[alertIndex + 1]
+        : null;
+  const nextHigherBoundary = nextHigherLevel ? boundaryMap.get(nextHigherLevel) ?? null : null;
+  const lowerLevel =
+    currentLevel === "green"
+      ? null
+      : currentLevel === "black"
+        ? "red"
+        : currentLevel;
+
+  if (current === null) {
+    return {
+      metric,
+      current,
+      higherLevel: nextHigherLevel ?? null,
+      lowerLevel,
+      higherDistance: null,
+      lowerDistance: null,
+    };
+  }
+
+  if (orientation === "higher") {
+    return {
+      metric,
+      current,
+      higherLevel: nextHigherLevel ?? null,
+      lowerLevel,
+      higherDistance: nextHigherBoundary === null ? null : nextHigherBoundary - current,
+      lowerDistance: currentLevel === "green" || currentBoundary === null ? null : current - currentBoundary,
+    };
+  }
+
+  return {
+    metric,
+    current,
+    higherLevel: nextHigherLevel ?? null,
+    lowerLevel,
+    higherDistance: nextHigherBoundary === null ? null : current - nextHigherBoundary,
+    lowerDistance: currentLevel === "green" || currentBoundary === null ? null : currentBoundary - current,
+  };
 }
 
 export function chartDomain(
@@ -280,6 +363,67 @@ export function chartDomain(
   const span = Math.max(maxBound - minBound, dataSpan);
   const padding = Math.max(span * 0.18, Math.abs(current || 1) * 0.005, 0.01);
   return [minBound - padding, maxBound + padding];
+}
+
+export function axisDecimals(domain?: [number, number], unit?: string): number {
+  if (!domain) {
+    return unit === "bps" || unit === "index_level" ? 0 : 2;
+  }
+  const span = Math.abs(domain[1] - domain[0]);
+  if (!Number.isFinite(span) || span === 0) {
+    return unit === "bps" || unit === "index_level" ? 0 : 2;
+  }
+  if (unit === "bps" || unit === "index_level") {
+    if (span >= 25) {
+      return 0;
+    }
+    if (span >= 5) {
+      return 1;
+    }
+    return 2;
+  }
+  if (span >= 1000) {
+    return 0;
+  }
+  if (span >= 100) {
+    return 1;
+  }
+  if (span >= 5) {
+    return 2;
+  }
+  if (span >= 0.5) {
+    return 3;
+  }
+  if (span >= 0.05) {
+    return 4;
+  }
+  if (span >= 0.005) {
+    return 5;
+  }
+  return 6;
+}
+
+export function formatAxisTick(value: number, domain?: [number, number], unit?: string): string {
+  if (!Number.isFinite(value)) {
+    return "-";
+  }
+  const decimals = axisDecimals(domain, unit);
+  return new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: decimals,
+    useGrouping: true,
+  }).format(value);
+}
+
+export function axisWidth(domain?: [number, number], unit?: string): number {
+  if (!domain) {
+    return 88;
+  }
+  const samples = [domain[0], (domain[0] + domain[1]) / 2, domain[1]]
+    .filter((value) => Number.isFinite(value))
+    .map((value) => formatAxisTick(value, domain, unit).length);
+  const longest = samples.length ? Math.max(...samples) : 8;
+  return Math.min(124, Math.max(72, longest * 8 + 16));
 }
 
 export function ruleSummary(rule?: ThresholdRule, unit?: string): string {

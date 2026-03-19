@@ -130,11 +130,31 @@ export function MethodologyPanel({
             </article>
 
             <article>
+              <h3>Overall Crisis Level Translation</h3>
+              <ul>
+                <li>`BAU`: no orange signals and fewer than two yellow signals.</li>
+                <li>`Elevated`: at least one orange signal or at least two yellow signals.</li>
+                <li>`Heightened`: at least one red signal or at least two orange signals.</li>
+                <li>`Crisis`: at least one black signal or at least two red signals.</li>
+                <li>The executive summary merges any black-tier break into the red count for simpler demo narration.</li>
+              </ul>
+            </article>
+
+            <article>
               <h3>What Delta Means</h3>
               <ul>
                 <li>`Cycle Delta` is the change versus the previous observation for that signal.</li>
                 <li>For vendor fields that are already change-series, such as daily or weekly stock moves, delta is the reported market move itself.</li>
                 <li>Threshold lines use the signal’s monitored metric, which can be level, daily change, daily percent move, divergence, or sentiment score.</li>
+              </ul>
+            </article>
+
+            <article>
+              <h3>Threshold Distance Columns</h3>
+              <ul>
+                <li>`To Higher Threshold` shows the remaining room before the next more severe band triggers.</li>
+                <li>`To Lower Threshold` shows how far the signal must move to recover into the next less severe band.</li>
+                <li>Distances are expressed in the same monitored metric shown on the chart for that signal.</li>
               </ul>
             </article>
           </div>

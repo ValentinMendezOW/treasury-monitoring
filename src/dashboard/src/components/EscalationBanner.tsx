@@ -20,34 +20,36 @@ function pretty(level: string): string {
 }
 
 export function EscalationBanner({ escalation, lastRefresh, running, onRunLiveCycle }: Props) {
+  const mergedRedCount = escalation.counts.red + escalation.counts.black;
   return (
     <section className={`hero panel ${toneByLevel[escalation.escalation_level] ?? "hero-bau"}`}>
       <div className="hero-left">
         <p className="eyebrow">Treasury Liquidity Intelligence</p>
         <h1>CFP - Market Monitoring and Escalation Orchestrator</h1>
         <p>
-          Automated multi-market signal ingestion, threshold breach detection, escalation routing, and advisory interpretation.
+          Automated signal ingestion, threshold breach detection, escalation routing, and agent-assisted scenario analysis and response support.
         </p>
       </div>
 
       <div className="hero-right">
-        <div className="hero-chip">{pretty(escalation.escalation_level)}</div>
+        <div className="hero-status-block">
+          <span className="hero-status-label">Current Crisis Level</span>
+          <div className="hero-chip">{pretty(escalation.escalation_level)}</div>
+          <small>Derived from the live mix of yellow, orange, and red threshold breaks.</small>
+        </div>
         <button onClick={onRunLiveCycle} className="btn-strong" disabled={running}>
           {running ? "Scanning..." : "Run Live Scan"}
         </button>
         <small>Last refresh: {lastRefresh || "-"}</small>
       </div>
 
-      <div className="severity-strip">
-        <span className="sev green">G {escalation.counts.green}</span>
-        <span className="sev yellow">Y {escalation.counts.yellow}</span>
-        <span className="sev orange">O {escalation.counts.orange}</span>
-        <span className="sev red">R {escalation.counts.red}</span>
-        <span className="sev black">B {escalation.counts.black}</span>
-      </div>
+      <p className="hero-helper-copy">
+        Executive view uses four visible signal-state buckets. Any backend black-tier break is folded into the red summary count for demo simplicity.
+        {mergedRedCount ? ` Current red summary count: ${mergedRedCount}.` : ""}
+      </p>
 
       <div className="hero-actions">
-        <h3>Current Playbook Actions</h3>
+        <h3>Current Suggested Playbook Actions</h3>
         <ul>
           {escalation.actions.length ? (
             escalation.actions.map((action) => <li key={action}>{action.replaceAll("_", " ")}</li>)

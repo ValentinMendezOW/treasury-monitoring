@@ -10,7 +10,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { chartDomain, derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
+import {
+  axisWidth,
+  chartDomain,
+  derivePrimaryMetric,
+  displaySignalLabel,
+  formatAxisTick,
+  metricLabel,
+  metricValue,
+  thresholdLines,
+} from "../lib/thresholds";
 import type {
   HistoricalReplayFrame,
   HistoricalReplayMeta,
@@ -110,6 +119,7 @@ export function HistoricalReplayLab({
     () => chartDomain(chartRows.map((row) => row.plotMetric), lines, latestMetric),
     [chartRows, lines, latestMetric],
   );
+  const yAxisWidth = useMemo(() => axisWidth(yDomain, selectedSignalConfig?.unit), [selectedSignalConfig?.unit, yDomain]);
   const minFrameIndex = frames.length ? frames[0].index : 0;
   const maxFrameIndex = frames.length ? frames[frames.length - 1].index : 0;
   const nonGreenCount =
@@ -121,7 +131,7 @@ export function HistoricalReplayLab({
     <section className="panel replay-lab">
       <div className="section-head">
         <h2>Historical Replay Timeline</h2>
-        <span>Preloaded demo paths plus step-through playback for threshold, trigger, and escalation behavior</span>
+        <span>Time-stepped playback of a historical or synthetic path. Unlike presets above, this shows how alerts and escalation evolve across time.</span>
       </div>
 
       <div className="replay-top-grid">
@@ -129,7 +139,7 @@ export function HistoricalReplayLab({
           <div className="replay-card-head">
             <div>
               <h3>Demo Preset</h3>
-              <small>Instant backend-loaded path for smooth demos</small>
+              <small>Preloaded timeline path for smooth demos</small>
             </div>
             {selectedPreset?.expected_level ? <span className="replay-level-tag">{selectedPreset.expected_level.replaceAll("_", " ")}</span> : null}
           </div>
@@ -150,10 +160,10 @@ export function HistoricalReplayLab({
           <p className="replay-preset-copy">{selectedPreset?.description ?? "Select a preset to preload a replay timeline."}</p>
           <div className="replay-action-row">
             <button className="btn-strong" disabled={building || loadingDemo || !demoPresets.length} onClick={onLoadDemo}>
-              {loadingDemo ? "Loading Demo..." : "Load Demo Timeline"}
+              {loadingDemo ? "Loading Demo..." : "Load Timeline"}
             </button>
             <button className="btn-muted" disabled={building || loadingDemo} onClick={onBuild}>
-              {building ? "Building..." : "Refresh From Market Feeds"}
+              {building ? "Building..." : "Rebuild From Historical Feeds"}
             </button>
           </div>
         </article>
@@ -162,7 +172,7 @@ export function HistoricalReplayLab({
           <div className="replay-card-head">
             <div>
               <h3>Playback Controls</h3>
-              <small>Replay threshold reactions for the selected signal</small>
+              <small>Step through threshold reactions for the selected signal</small>
             </div>
             <span className="replay-level-tag">{frames.length ? `${frames.length} frames` : "No frames"}</span>
           </div>
@@ -196,7 +206,7 @@ export function HistoricalReplayLab({
           </div>
           <p className="replay-preset-copy">
             {selectedSignalConfig
-              ? `${displaySignalLabel(selectedSignalConfig, selectedSignalId)} is plotted on ${metricLabel(primaryMetric, selectedSignalConfig.unit)}.`
+              ? `${displaySignalLabel(selectedSignalConfig, selectedSignalId)} is plotted on ${metricLabel(primaryMetric, selectedSignalConfig.unit)}. This section is for time-based trigger behavior, not one-shot scenario shocks.`
               : "Select a signal to review its replay path."}
           </p>
         </article>
@@ -205,7 +215,7 @@ export function HistoricalReplayLab({
       {building || loadingDemo ? (
         <p className="collapsed-hint">
           {loadingDemo
-            ? "Loading precomputed synthetic replay in the backend."
+            ? "Loading the precomputed replay path in the backend."
             : "Refreshing replay from market feeds in the backend. Synthetic fallback is used if live fetches are unavailable."}
         </p>
       ) : null}
@@ -263,7 +273,7 @@ export function HistoricalReplayLab({
 
           <div className="replay-chart-wrap">
             <ResponsiveContainer width="100%" height={340}>
-              <ComposedChart data={chartRows} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+              <ComposedChart data={chartRows} margin={{ top: 8, right: 12, left: 6, bottom: 0 }}>
                 <defs>
                   <linearGradient id="replayValueArea" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#2563eb" stopOpacity={0.22} />
@@ -283,7 +293,13 @@ export function HistoricalReplayLab({
                     return new Date(row.timestamp_utc).toLocaleDateString(undefined, { month: "short", day: "numeric" });
                   }}
                 />
-                <YAxis tick={{ fontSize: 12 }} domain={yDomain ?? ["auto", "auto"]} />
+                <YAxis
+                  tick={{ fontSize: 12 }}
+                  width={yAxisWidth}
+                  tickMargin={8}
+                  domain={yDomain ?? ["auto", "auto"]}
+                  tickFormatter={(value) => formatAxisTick(Number(value), yDomain, selectedSignalConfig?.unit)}
+                />
                 <Tooltip
                   formatter={(value, name) => [Number(value).toFixed(4), name]}
                   labelFormatter={(idx) => {
@@ -357,7 +373,7 @@ export function HistoricalReplayLab({
         </>
       ) : (
         <p className="collapsed-hint">
-          Load Demo Timeline for an instant synthetic path, or refresh from market feeds to rebuild the replay from current free-source history.
+          Load a demo timeline for an instant step-through path, or rebuild from historical feeds to regenerate the replay from current free-source market history.
         </p>
       )}
     </section>

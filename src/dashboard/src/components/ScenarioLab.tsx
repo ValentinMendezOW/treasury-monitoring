@@ -35,7 +35,7 @@ export function ScenarioLab({
     <section className="panel scenario-lab">
       <div className="section-head">
         <h2>Preloaded Stress Presets</h2>
-        <span>Instant current-state shocks. Use these for KPI demos; use replay below for time-stepped trigger behavior.</span>
+        <span>Static shocked-state presets. These replace the live snapshot for demo or scenario analysis; replay below is for time-stepped history.</span>
       </div>
 
       <div className="scenario-card-grid">
@@ -70,7 +70,7 @@ export function ScenarioLab({
               <p>{selectedTemplate.description}</p>
             </div>
             <button className="btn-strong" disabled={running} onClick={onRunTemplate}>
-              {running ? "Running..." : "Run Selected Preset"}
+              {running ? "Running..." : "Apply Preset to Live Dashboard"}
             </button>
           </div>
 
@@ -78,14 +78,14 @@ export function ScenarioLab({
             <article>
               <small>Expected CFP Stress</small>
               <strong>{selectedTemplate.expected_level.replaceAll("_", " ")}</strong>
-              <span>Preset is tuned for this escalation tier.</span>
+              <span>Preset is tuned to land around this overall crisis level.</span>
             </article>
             <article>
               <small>Expected KPI Range</small>
               <strong>
                 {selectedTemplate.expected_kpis?.stress_score ?? "-"} score | {selectedTemplate.expected_kpis?.critical ?? "-"} critical
               </strong>
-              <span>Use this as the demo talking point for current-state severity.</span>
+              <span>Use this as the talking point for current-state severity after the preset is applied.</span>
             </article>
             <article>
               <small>Primary Focus Signals</small>
@@ -105,7 +105,7 @@ export function ScenarioLab({
         <div className="scenario-detail-head">
           <div>
             <h3>Manual Override Builder</h3>
-            <p>Adjust individual signals for bespoke demos without changing replay history.</p>
+            <p>Adjust individual signals for bespoke demos. Like presets, this replaces the live snapshot but does not create a time-path replay.</p>
           </div>
           <button className="btn-muted" disabled={running} onClick={onRunCustom}>
             {running ? "Running..." : "Run Manual Stress Test"}

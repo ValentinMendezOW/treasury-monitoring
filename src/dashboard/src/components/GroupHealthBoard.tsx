@@ -10,8 +10,8 @@ export function GroupHealthBoard({ groups, onSelectSignal }: Props) {
   return (
     <section className="panel">
       <div className="section-head">
-        <h2>Cross-Market Group Health</h2>
-        <span>Correlation lens for contagion watch</span>
+        <h2>Signal Themes</h2>
+        <span>Grouped by market theme, not by institution business unit</span>
       </div>
       <ul className="group-list">
         {groups.map((group) => (

@@ -4,7 +4,6 @@ import { AuditFeed } from "./components/AuditFeed";
 import { EscalationBanner } from "./components/EscalationBanner";
 import { GroupHealthBoard } from "./components/GroupHealthBoard";
 import { HistoricalReplayLab } from "./components/HistoricalReplayLab";
-import { HotspotList } from "./components/HotspotList";
 import { MethodologyPanel } from "./components/MethodologyPanel";
 import { PerplexityFinanceWorkbench } from "./components/PerplexityFinanceWorkbench";
 import { ScenarioLab } from "./components/ScenarioLab";
@@ -61,22 +60,6 @@ type KpiPolicy = {
   description: string;
   ranges: Partial<Record<Level, string>>;
 };
-
-function classifyCount(value: number, bands: { yellow: number; orange: number; red: number; black: number }): Level {
-  if (value >= bands.black) {
-    return "black";
-  }
-  if (value >= bands.red) {
-    return "red";
-  }
-  if (value >= bands.orange) {
-    return "orange";
-  }
-  if (value >= bands.yellow) {
-    return "yellow";
-  }
-  return "green";
-}
 
 function buildKpiPolicies(expectedSignals: number): KpiPolicy[] {
   const expected = Math.max(1, expectedSignals);
@@ -158,67 +141,44 @@ export default function App() {
   const signalHistoryRequestRef = useRef(0);
   const replaySignalRequestRef = useRef(0);
 
-  const signals = dashboard.signals;
   const selectedSignalConfig = useMemo(
     () => signalConfigs.find((config) => config.id === selectedSignalId) ?? null,
     [selectedSignalId, signalConfigs],
   );
 
-  const kpis = useMemo(() => {
-    const nonGreen = signals.filter((signal) => signal.level !== "green").length;
-    const critical = signals.filter((signal) => signal.level === "red" || signal.level === "black").length;
-    const severity = signals.reduce((acc, signal) => {
-      const score = { green: 0, yellow: 1, orange: 2, red: 3, black: 4 }[signal.level] ?? 0;
-      return acc + score;
-    }, 0);
-    return {
-      total: signals.length,
-      nonGreen,
-      critical,
-      severity,
-    };
-  }, [signals]);
-
   const kpiCards = useMemo<KpiCard[]>(() => {
-    const expectedSignals = Math.max(signalConfigs.length, signals.length, 1);
+    const redSummary = dashboard.escalation.counts.red + dashboard.escalation.counts.black;
     return [
       {
-        key: "total",
-        label: "Total Signals",
-        value: kpis.total,
-        note: "Registry coverage",
-        level:
-          kpis.total >= expectedSignals
-            ? "green"
-            : kpis.total >= expectedSignals - 1
-              ? "yellow"
-              : kpis.total >= Math.max(1, expectedSignals - 3)
-                ? "orange"
-                : "red",
+        key: "green",
+        label: "Green Signals",
+        value: dashboard.escalation.counts.green,
+        note: "Within configured thresholds",
+        level: "green",
       },
       {
-        key: "non-green",
-        label: "Non-Green Signals",
-        value: kpis.nonGreen,
-        note: "Requires monitoring",
-        level: classifyCount(kpis.nonGreen, { yellow: 2, orange: 5, red: 7, black: 9 }),
+        key: "yellow",
+        label: "Yellow Signals",
+        value: dashboard.escalation.counts.yellow,
+        note: "Monitoring and watchlist state",
+        level: "yellow",
       },
       {
-        key: "critical",
-        label: "Critical Signals",
-        value: kpis.critical,
-        note: "Red / black status",
-        level: classifyCount(kpis.critical, { yellow: 1, orange: 2, red: 3, black: 4 }),
+        key: "orange",
+        label: "Orange Signals",
+        value: dashboard.escalation.counts.orange,
+        note: "Escalation attention required",
+        level: "orange",
       },
       {
-        key: "stress",
-        label: "CFP Stress Score",
-        value: kpis.severity,
-        note: "Aggregate severity",
-        level: classifyCount(kpis.severity, { yellow: 4, orange: 9, red: 14, black: 19 }),
+        key: "red",
+        label: "Red Signals",
+        value: redSummary,
+        note: dashboard.escalation.counts.black ? `Includes ${dashboard.escalation.counts.black} black-tier break(s)` : "Highest-severity summary bucket",
+        level: "red",
       },
     ];
-  }, [kpis, signalConfigs.length, signals.length]);
+  }, [dashboard.escalation.counts]);
 
   const kpiPolicies = useMemo(() => buildKpiPolicies(Math.max(signalConfigs.length, 19)), [signalConfigs.length]);
 
@@ -622,6 +582,7 @@ export default function App() {
       <section className="grid-main">
         <SignalGrid
           signals={dashboard.signals}
+          signalConfigs={signalConfigs}
           selectedSignalId={selectedSignalId}
           onSelectSignal={(id) => {
             void onSelectSignal(id);
@@ -630,13 +591,6 @@ export default function App() {
         <div className="stack-right">
           <GroupHealthBoard
             groups={dashboard.group_health}
-            onSelectSignal={(id) => {
-              void onSelectSignal(id);
-            }}
-          />
-          <HotspotList
-            hotspots={dashboard.active_hotspots}
-            selectedSignalId={selectedSignalId}
             onSelectSignal={(id) => {
               void onSelectSignal(id);
             }}
@@ -730,10 +684,6 @@ export default function App() {
       </section>
 
       <section className="row-full">
-        <AuditFeed events={auditEvents} />
-      </section>
-
-      <section className="row-full">
         <PerplexityFinanceWorkbench />
       </section>
 
@@ -751,6 +701,10 @@ export default function App() {
           onSaveThresholds={saveThresholdPolicy}
           onResetThresholds={resetThresholdPolicy}
         />
+      </section>
+
+      <section className="row-full">
+        <AuditFeed events={auditEvents} />
       </section>
     </main>
   );

@@ -10,7 +10,16 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { chartDomain, derivePrimaryMetric, displaySignalLabel, metricLabel, metricValue, thresholdLines } from "../lib/thresholds";
+import {
+  axisWidth,
+  chartDomain,
+  derivePrimaryMetric,
+  displaySignalLabel,
+  formatAxisTick,
+  metricLabel,
+  metricValue,
+  thresholdLines,
+} from "../lib/thresholds";
 import type { SignalConfig, SignalSnapshot } from "../types";
 
 const levelScore: Record<string, number> = {
@@ -103,6 +112,7 @@ export function SignalHistoryChart({
     () => chartDomain(data.map((point) => point.plotMetric), chartLines, latestMetric),
     [data, chartLines, latestMetric],
   );
+  const yAxisWidth = useMemo(() => axisWidth(yDomain, signalConfig?.unit), [signalConfig?.unit, yDomain]);
 
   const configMap = useMemo(
     () => new Map(signalConfigs.map((config) => [config.id, config])),
@@ -118,32 +128,24 @@ export function SignalHistoryChart({
       <p className="history-selected">
         {selectedSignal
           ? `${signalLabel} • plotted on ${metricLabel(primaryMetric, signalConfig?.unit)}`
-          : "Select a signal from the matrix, hotspots, or groups"}
+          : "Select a signal from the matrix or signal themes"}
       </p>
 
-      <div className="history-stats history-stats-six">
+      <div className="history-stats">
         <article>
-          <small>Current Value</small>
-          <strong>{latest ? latest.value.toFixed(4) : "-"}</strong>
-        </article>
-        <article>
-          <small>{metricLabel(primaryMetric, signalConfig?.unit)}</small>
+          <small>Current Threshold Metric</small>
           <strong>{formatNumber(latestMetric)}</strong>
-        </article>
-        <article>
-          <small>Cycle Delta</small>
-          <strong>{latest ? `${latest.change >= 0 ? "+" : ""}${latest.change.toFixed(4)}` : "-"}</strong>
         </article>
         <article>
           <small>Previous Value</small>
           <strong>{previous ? previous.value.toFixed(4) : "-"}</strong>
         </article>
         <article>
-          <small>Window High</small>
+          <small>Range High</small>
           <strong>{formatNumber(windowHigh)}</strong>
         </article>
         <article>
-          <small>Window Low</small>
+          <small>Range Low</small>
           <strong>{formatNumber(windowLow)}</strong>
         </article>
       </div>
@@ -175,7 +177,7 @@ export function SignalHistoryChart({
       </div>
 
       <ResponsiveContainer width="100%" height={360}>
-        <ComposedChart data={data} margin={{ top: 8, right: 10, left: 0, bottom: 0 }}>
+        <ComposedChart data={data} margin={{ top: 8, right: 10, left: 6, bottom: 0 }}>
           <defs>
             <linearGradient id="historyArea" x1="0" y1="0" x2="0" y2="1">
               <stop offset="5%" stopColor="#1d4ed8" stopOpacity={0.24} />
@@ -184,15 +186,27 @@ export function SignalHistoryChart({
           </defs>
           <CartesianGrid strokeDasharray="4 6" stroke="#d7dce7" />
           <XAxis dataKey="t" tick={{ fontSize: 12 }} minTickGap={28} />
-          <YAxis tick={{ fontSize: 12 }} domain={yDomain ?? ["auto", "auto"]} />
+          <YAxis
+            tick={{ fontSize: 12 }}
+            width={yAxisWidth}
+            tickMargin={8}
+            domain={yDomain ?? ["auto", "auto"]}
+            tickFormatter={(value) => formatAxisTick(Number(value), yDomain, signalConfig?.unit)}
+          />
           <Tooltip
-            formatter={(value, name) => [Number(value).toFixed(4), name]}
-            labelFormatter={(value, payload) => {
-              const point = payload?.[0]?.payload;
-              if (point?.ts) {
-                return new Date(point.ts).toLocaleString();
+            content={({ active, payload }) => {
+              const point = payload?.[0]?.payload as { ts?: string; plotMetric?: number; value?: number; change?: number } | undefined;
+              if (!active || !point) {
+                return null;
               }
-              return String(value);
+              return (
+                <div className="chart-tooltip">
+                  <strong>{point.ts ? new Date(point.ts).toLocaleString() : "-"}</strong>
+                  <span>{metricLabel(primaryMetric, signalConfig?.unit)}: {formatNumber(point.plotMetric ?? null)}</span>
+                  <span>Current Value: {formatNumber(point.value ?? null)}</span>
+                  <span>Delta vs Prior: {point.change !== undefined ? `${point.change >= 0 ? "+" : ""}${point.change.toFixed(4)}` : "-"}</span>
+                </div>
+              );
             }}
           />
           {chartLines.map((line) => (
