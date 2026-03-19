@@ -150,7 +150,7 @@ class SignalProcessor:
                 pct_change=float(pct_change),
                 level=level,
                 action=action,
-                source=display_source_name(source_used),
+                source=display_source_name(source_used, signal),
                 metrics=metrics,
             )
             self.state_machine.update(signal_id, level)
@@ -175,7 +175,7 @@ class SignalProcessor:
                 pct_change=float(pct_change),
                 level=level,
                 action=action,
-                source=display_source_name("computed"),
+                source=display_source_name("computed", signal),
                 metrics=metrics,
             )
             self.state_machine.update(signal_id, level)

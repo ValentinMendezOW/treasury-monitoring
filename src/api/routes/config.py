@@ -22,9 +22,9 @@ def get_signal_config(service: TreasurySentinelService = Depends(get_service)) -
     output: list[dict[str, object]] = []
     for signal in service.signals:
         row = dict(signal)
-        row["source"] = display_source_name(str(signal.get("source", "")))
+        row["source"] = display_source_name(str(signal.get("source", "")), signal)
         if signal.get("fallback_source"):
-            row["fallback_source"] = display_source_name(str(signal.get("fallback_source", "")))
+            row["fallback_source"] = display_source_name(str(signal.get("fallback_source", "")), signal)
         output.append(row)
     return output
 
