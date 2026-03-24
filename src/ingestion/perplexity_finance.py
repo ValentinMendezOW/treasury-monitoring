@@ -288,20 +288,26 @@ class PerplexityFinanceSource(DataSource):
         model: str,
         conversation_history: list[dict[str, str]] | None,
         use_structured_output: bool,
+        system_context: list[str] | None = None,
     ) -> dict[str, Any]:
         effective_recency = (recency or self.default_recency).strip() or self.default_recency
         domains = self._normalize_domains(domain_filter)
         history_messages = self._sanitize_history_messages(conversation_history)
+        extra_system_messages = [
+            {"role": "system", "content": str(item).strip()}
+            for item in system_context or []
+            if str(item).strip()
+        ][:4]
 
         messages: list[dict[str, str]] = [
             {
                 "role": "system",
                 "content": (
-                "You are an external finance LLM copilot for CFP treasury liquidity monitoring. "
-                "Answer in explicit monitored-institution context first. "
-                "Tie analysis to funding, liquidity, credit-spread, FX, and market-volatility implications. "
-                "Use sources from web search, be concise, and clearly separate facts from inference. "
-                "Do not use markdown tables. Use short headings and bullet lists instead."
+                    "You are an external finance LLM copilot for CIBC treasury and liquidity monitoring. "
+                    "You are not a generic chatbot: use the dashboard context provided in later system messages as the primary frame for reasoning. "
+                    "Answer in explicit CIBC context first. Tie analysis to funding, liquidity, credit spread, unsecured funding, FX, rates, market volatility, and sentiment implications. "
+                    "When the user asks a hypothetical question, explain what happens to the other dashboard indicators, identify the key EWIs, and use provided backtesting relationships when available. "
+                    "Separate measured relationships from judgment or inference. Do not use markdown tables. Use short headings and bullet lists instead."
                 ),
             },
             {
@@ -311,14 +317,22 @@ class PerplexityFinanceSource(DataSource):
                     "but correct prior statements when newer evidence conflicts."
                 ),
             },
+            {
+                "role": "system",
+                "content": (
+                    "If oil, commodity, or sector-exposure shocks are discussed, explicitly consider whether CIBC's energy-linked corporate exposures, "
+                    "Western Canada sensitivity, funding conditions, and CAD market dynamics amplify or offset the impact."
+                ),
+            },
+            *extra_system_messages,
             *history_messages,
             {
                 "role": "user",
                 "content": (
                     f"{query}\n\n"
-                    "Return: (1) direct monitored-institution answer, (2) key market drivers, "
-                    "(3) sentiment classification (bullish/neutral/bearish) with score [-1,1], "
-                    "(4) confidence [0,1]."
+                    "Return: (1) direct CIBC answer, (2) impacted dashboard indicators / EWIs, "
+                    "(3) key market drivers, (4) sentiment classification (bullish/neutral/bearish) with score [-1,1], "
+                    "(5) confidence [0,1]."
                 ),
             },
         ]
@@ -420,6 +434,7 @@ class PerplexityFinanceSource(DataSource):
         recency: str | None = None,
         domain_filter: str | list[str] | None = None,
         conversation_history: list[dict[str, str]] | None = None,
+        system_context: list[str] | None = None,
     ) -> tuple[dict[str, Any], str]:
         last_exception: Exception | None = None
 
@@ -433,6 +448,7 @@ class PerplexityFinanceSource(DataSource):
                     model=model_name,
                     conversation_history=conversation_history,
                     use_structured_output=use_structured_output,
+                    system_context=system_context,
                 )
                 try:
                     response = await self._post(payload, timeout_seconds=self.chat_timeout_seconds)
@@ -463,6 +479,7 @@ class PerplexityFinanceSource(DataSource):
         recency: str | None = None,
         domain_filter: str | list[str] | None = None,
         conversation_history: list[dict[str, str]] | None = None,
+        system_context: list[str] | None = None,
     ) -> dict[str, Any]:
         if not query or not query.strip():
             raise ValueError("Query is required.")
@@ -472,6 +489,7 @@ class PerplexityFinanceSource(DataSource):
             recency=recency,
             domain_filter=domain_filter,
             conversation_history=conversation_history,
+            system_context=system_context,
         )
         choices = response.get("choices", [])
         if not isinstance(choices, list) or not choices:

@@ -27,6 +27,12 @@ cibc_identity:
     - "CIBC 3Y Senior Unsecured"
     - "CIBC 5Y Senior Unsecured"
 
+  business_context: "Canadian universal bank with CAD balance-sheet focus, wholesale funding dependence, and meaningful commodity-linked corporate and regional exposures."
+  scenario_sensitivities:
+    - "Oil and energy shocks can affect client credit quality, market volatility, inflation expectations, and CAD funding conditions at the same time."
+    - "Treasury and liquidity monitoring should emphasize CDS, secondary funding spreads, VIX, FX, overnight rates, and institution sentiment as key EWIs."
+    - "Scenario answers should distinguish immediate market moves from second-order impacts on funding, collateral, and refinancing conditions."
+
   regulators:
     primary: "OSFI"
     secondary: ["Bank of Canada", "CDIC"]

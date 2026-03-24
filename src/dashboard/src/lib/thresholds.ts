@@ -161,6 +161,15 @@ export function metricUnitSuffix(metric: string, unit?: string): string {
   if (metric === "divergence" || metric === "daily_widening") {
     return "bps";
   }
+  if (unit === "usd_per_barrel") {
+    return "USD/barrel";
+  }
+  if (unit === "sentiment_score") {
+    return "score";
+  }
+  if (unit === "index_level") {
+    return "index";
+  }
   return unit ?? "";
 }
 

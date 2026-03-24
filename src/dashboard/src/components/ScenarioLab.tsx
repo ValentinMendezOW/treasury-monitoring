@@ -11,6 +11,9 @@ type Props = {
   onSelectTemplate: (id: string) => void;
   onRunTemplate: () => void;
   onChangeOverride: (signalId: string, value: number) => void;
+  onChangeOverrideSignal: (signalId: string, nextSignalId: string) => void;
+  onAddOverride: () => void;
+  onRemoveOverride: (signalId: string) => void;
   onRunCustom: () => void;
 };
 
@@ -23,6 +26,9 @@ export function ScenarioLab({
   onSelectTemplate,
   onRunTemplate,
   onChangeOverride,
+  onChangeOverrideSignal,
+  onAddOverride,
+  onRemoveOverride,
   onRunCustom,
 }: Props) {
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId) ?? null;
@@ -30,6 +36,7 @@ export function ScenarioLab({
     () => new Map(signalConfigs.map((config) => [config.id, config])),
     [signalConfigs],
   );
+  const overrideRows = Object.entries(customOverrides);
 
   return (
     <section className="panel scenario-lab">
@@ -107,21 +114,44 @@ export function ScenarioLab({
             <h3>Manual Override Builder</h3>
             <p>Adjust individual signals for bespoke demos. Like presets, this replaces the live snapshot but does not create a time-path replay.</p>
           </div>
-          <button className="btn-muted" disabled={running} onClick={onRunCustom}>
-            {running ? "Running..." : "Run Manual Stress Test"}
-          </button>
+          <div className="scenario-manual-actions">
+            <button className="btn-muted btn-icon" disabled={running || overrideRows.length >= signalConfigs.length} onClick={onAddOverride}>
+              +
+            </button>
+            <button className="btn-muted" disabled={running} onClick={onRunCustom}>
+              {running ? "Running..." : "Run Manual Stress Test"}
+            </button>
+          </div>
         </div>
         <div className="override-grid">
-          {Object.entries(customOverrides).map(([signalId, value]) => (
-            <label key={signalId}>
-              {displaySignalLabel(configMap.get(signalId) ?? null, signalId)}
-              <input
-                type="number"
-                step="0.01"
-                value={value}
-                onChange={(event) => onChangeOverride(signalId, Number(event.target.value))}
-              />
-            </label>
+          {overrideRows.map(([signalId, value]) => (
+            <div key={signalId} className="override-card">
+              <label>
+                Indicator
+                <select value={signalId} onChange={(event) => onChangeOverrideSignal(signalId, event.target.value)}>
+                  {signalConfigs.map((config) => {
+                    const takenByOtherRow = config.id !== signalId && Object.prototype.hasOwnProperty.call(customOverrides, config.id);
+                    return (
+                      <option key={config.id} value={config.id} disabled={takenByOtherRow}>
+                        {displaySignalLabel(configMap.get(config.id) ?? null, config.id)}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+              <label>
+                Override Value
+                <input
+                  type="number"
+                  step="0.01"
+                  value={value}
+                  onChange={(event) => onChangeOverride(signalId, Number(event.target.value))}
+                />
+              </label>
+              <button className="btn-remove-override" type="button" onClick={() => onRemoveOverride(signalId)}>
+                Remove
+              </button>
+            </div>
           ))}
         </div>
       </div>

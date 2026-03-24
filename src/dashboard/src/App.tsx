@@ -41,9 +41,13 @@ const EMPTY_DASHBOARD: DashboardState = {
 
 const DEFAULT_CUSTOM_OVERRIDES: Record<string, number> = {
   CIBC_CDS_5Y: 280,
+  PEER_CDS_DIVERGENCE: 32,
+  CIBC_SECONDARY_SPREAD_5Y: 88,
   EQUITY_VOL_VIX: 38,
+  BRENT_OIL_USD: 118,
   USDCAD_FX: 1.43,
   SOFR_RATE: 6.0,
+  FACTIVA_SENTIMENT_COUNTRY: -0.35,
   FACTIVA_SENTIMENT_CIBC: -0.65,
 };
 
@@ -140,6 +144,7 @@ export default function App() {
   const replayBuildInFlightRef = useRef(false);
   const signalHistoryRequestRef = useRef(0);
   const replaySignalRequestRef = useRef(0);
+  const selectedSignalIdRef = useRef("");
 
   const selectedSignalConfig = useMemo(
     () => signalConfigs.find((config) => config.id === selectedSignalId) ?? null,
@@ -181,6 +186,18 @@ export default function App() {
   }, [dashboard.escalation.counts]);
 
   const kpiPolicies = useMemo(() => buildKpiPolicies(Math.max(signalConfigs.length, 19)), [signalConfigs.length]);
+
+  function suggestedOverrideValue(signalId: string): number {
+    const liveSignal = dashboard.signals.find((signal) => signal.signal_id === signalId);
+    if (liveSignal && Number.isFinite(liveSignal.value)) {
+      return Number(liveSignal.value.toFixed(4));
+    }
+    const currentOverride = customOverrides[signalId];
+    if (Number.isFinite(currentOverride)) {
+      return currentOverride;
+    }
+    return 0;
+  }
 
   async function loadSignalConfigs(): Promise<void> {
     const configs = await apiGet<SignalConfig[]>("/config/signals", { retries: 2 });
@@ -235,9 +252,10 @@ export default function App() {
     setSelectedReplayFrameIndex(lastIndex);
 
     const fallbackSignal =
-      selectedSignalId || frames[frames.length - 1]?.hotspots[0]?.signal_id || dashboard.signals[0]?.signal_id || "";
+      selectedSignalIdRef.current || frames[frames.length - 1]?.hotspots[0]?.signal_id || dashboard.signals[0]?.signal_id || "";
     if (fallbackSignal) {
       setSelectedSignalId((current) => current || fallbackSignal);
+      selectedSignalIdRef.current = selectedSignalIdRef.current || fallbackSignal;
       await Promise.all([fetchSignalHistory(fallbackSignal), fetchReplaySignal(fallbackSignal)]);
     }
     return frames.length;
@@ -321,10 +339,11 @@ export default function App() {
     setAuditEvents(audit);
     setLastRefresh(new Date().toLocaleTimeString());
 
-    const preferred = selectedSignalId || state.active_hotspots[0]?.signal_id || state.signals[0]?.signal_id || "";
+    const preferred = selectedSignalIdRef.current || state.active_hotspots[0]?.signal_id || state.signals[0]?.signal_id || "";
     if (preferred) {
-      if (preferred !== selectedSignalId) {
+      if (preferred !== selectedSignalIdRef.current) {
         setSelectedSignalId(preferred);
+        selectedSignalIdRef.current = preferred;
       }
       await fetchSignalHistory(preferred);
     }
@@ -444,8 +463,45 @@ export default function App() {
     }));
   }
 
+  function onChangeOverrideSignal(signalId: string, nextSignalId: string): void {
+    if (!nextSignalId || nextSignalId === signalId) {
+      return;
+    }
+    setCustomOverrides((prev) => {
+      if (Object.prototype.hasOwnProperty.call(prev, nextSignalId)) {
+        return prev;
+      }
+      const currentValue = prev[signalId];
+      const { [signalId]: _, ...rest } = prev;
+      return {
+        ...rest,
+        [nextSignalId]: Number.isFinite(currentValue) ? currentValue : suggestedOverrideValue(nextSignalId),
+      };
+    });
+  }
+
+  function onAddOverride(): void {
+    const availableSignalId = signalConfigs.map((config) => config.id).find((signalId) => !(signalId in customOverrides));
+    if (!availableSignalId) {
+      return;
+    }
+    setCustomOverrides((prev) => ({
+      ...prev,
+      [availableSignalId]: suggestedOverrideValue(availableSignalId),
+    }));
+  }
+
+  function onRemoveOverride(signalId: string): void {
+    setCustomOverrides((prev) => {
+      const next = { ...prev };
+      delete next[signalId];
+      return next;
+    });
+  }
+
   async function onSelectSignal(signalId: string): Promise<void> {
     setSelectedSignalId(signalId);
+    selectedSignalIdRef.current = signalId;
     await Promise.all([
       fetchSignalHistory(signalId),
       replayFrames.length ? fetchReplaySignal(signalId) : Promise.resolve(),
@@ -492,6 +548,10 @@ export default function App() {
       setSavingThresholds(false);
     }
   }
+
+  useEffect(() => {
+    selectedSignalIdRef.current = selectedSignalId;
+  }, [selectedSignalId]);
 
   useEffect(() => {
     const boot = async () => {
@@ -623,6 +683,9 @@ export default function App() {
             void runScenarioTemplate();
           }}
           onChangeOverride={onChangeOverride}
+          onChangeOverrideSignal={onChangeOverrideSignal}
+          onAddOverride={onAddOverride}
+          onRemoveOverride={onRemoveOverride}
           onRunCustom={() => {
             void runCustomScenario();
           }}
@@ -684,7 +747,11 @@ export default function App() {
       </section>
 
       <section className="row-full">
-        <PerplexityFinanceWorkbench />
+        <PerplexityFinanceWorkbench
+          selectedSignalId={selectedSignalId}
+          signals={dashboard.signals}
+          signalConfigs={signalConfigs}
+        />
       </section>
 
       <section className="row-full">

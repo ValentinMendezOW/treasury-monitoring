@@ -236,6 +236,22 @@ signals:
       orange: { daily_pct_change_gt: 2.5, daily_pct_change_lte: 4.0, action: "alert_senior_treasury" }
       red:    { daily_pct_change_gt: 4.0, action: "alert_treasury_head_and_cfo" }
 
+  - id: "BRENT_OIL_USD"
+    name: "Brent Crude Oil"
+    description: "Front-month Brent crude proxy used as a macro and energy-sensitive early warning indicator"
+    source: "bloomberg"
+    fallback_source: "capitaliq"
+    ticker: "BZ=F"
+    frequency: "realtime_15min"
+    unit: "usd_per_barrel"
+    direction: "positive_is_bad"
+    thresholds:
+      green:  { level_lte: 95, action: "none" }
+      yellow: { level_gt: 95, level_lte: 110, action: "log_and_monitor" }
+      orange: { level_gt: 110, level_lte: 125, action: "alert_senior_treasury" }
+      red:    { level_gt: 125, level_lte: 140, action: "alert_treasury_head_and_cfo" }
+      black:  { level_gt: 140, action: "activate_crisis_team" }
+
   - id: "FACTIVA_SENTIMENT_CIBC"
     name: "LLM-Derived Sentiment - Monitored Institution"
     source: "perplexity_finance"

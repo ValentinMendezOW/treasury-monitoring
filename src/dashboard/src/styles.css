@@ -94,7 +94,9 @@ strong {
   position: relative;
   overflow: hidden;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
+  align-items: start;
 }
 
 .hero::after {
@@ -133,16 +135,36 @@ strong {
 }
 
 .hero-right {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  flex-wrap: wrap;
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+  align-content: start;
+  text-align: right;
+}
+
+.hero-live-controls {
+  display: grid;
+  gap: 5px;
+  justify-items: end;
+}
+
+.hero-live-controls small {
+  font-size: 0.78rem;
+  opacity: 0.9;
 }
 
 .hero-status-block {
   display: grid;
   gap: 4px;
   min-width: 220px;
+  justify-items: end;
+}
+
+.hero-left .hero-status-block {
+  justify-items: start;
+  text-align: left;
+  min-width: 0;
+  width: fit-content;
 }
 
 .hero-status-label {
@@ -168,6 +190,7 @@ strong {
   font-size: 0.8rem;
   color: inherit;
   opacity: 0.88;
+  grid-column: 1 / -1;
 }
 
 .btn-strong,
@@ -205,6 +228,7 @@ strong {
 .hero-actions {
   display: grid;
   gap: 6px;
+  grid-column: 1 / -1;
 }
 
 .hero-actions h3 {
@@ -570,6 +594,34 @@ strong {
 .history-revamp {
   display: grid;
   gap: 12px;
+}
+
+.history-view-pills {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.history-view-pill {
+  border: 1px solid #d3deed;
+  border-radius: 999px;
+  padding: 6px 10px;
+  background: #f5f9ff;
+  color: #5a718a;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: default;
+  opacity: 1;
+}
+
+.history-view-pill:disabled {
+  opacity: 1;
+}
+
+.history-view-pill.active {
+  border-color: #2b67b8;
+  background: #e8f1ff;
+  color: #1f4f89;
 }
 
 .history-selected {
@@ -1042,10 +1094,47 @@ strong {
   font-size: 0.88rem;
 }
 
+.scenario-manual-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.btn-icon {
+  min-width: 38px;
+  padding: 0 10px;
+  font-size: 1.2rem;
+  line-height: 1;
+}
+
 .override-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
+}
+
+.override-card {
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.88);
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+}
+
+.btn-remove-override {
+  border: 1px solid #d5ddea;
+  border-radius: 8px;
+  background: #fff;
+  color: #48617e;
+  padding: 8px 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn-remove-override:hover {
+  background: #f4f8ff;
 }
 
 .scenario-detail-grid {
@@ -1157,6 +1246,10 @@ strong {
   gap: 10px;
 }
 
+.sonar-grid-chat-only {
+  grid-template-columns: 1fr;
+}
+
 .sonar-card {
   border: 1px solid #dce5f2;
   border-radius: 12px;
@@ -1174,6 +1267,13 @@ strong {
 .sonar-card small {
   color: var(--ink-soft);
   font-size: 0.78rem;
+}
+
+.sonar-side-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 10px;
 }
 
 .sonar-question-list {
@@ -1208,6 +1308,31 @@ strong {
   justify-content: space-between;
   align-items: end;
   gap: 10px;
+}
+
+.sonar-chat-head > div {
+  display: grid;
+  gap: 3px;
+}
+
+.sonar-context-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sonar-context-pill {
+  border: 1px solid #d6e2ee;
+  border-radius: 999px;
+  background: #f7fbff;
+  color: #48617e;
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+}
+
+.sonar-context-pill strong {
+  color: #183651;
 }
 
 .sonar-chat-head label {
@@ -1377,18 +1502,28 @@ strong {
 
 .sonar-chat-form {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
+  align-items: end;
 }
 
-.sonar-chat-form input {
+.sonar-chat-form.with-toggle {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.sonar-chat-form textarea {
   border: 1px solid #cdd9ea;
   border-radius: 10px;
   padding: 9px 10px;
   font: inherit;
   background: #fff;
   color: var(--ink);
+  resize: none;
+  min-height: 44px;
+  max-height: 220px;
+  overflow-y: auto;
+  width: 100%;
+  box-sizing: border-box;
 }
 
 .sonar-error {
@@ -1612,6 +1747,10 @@ strong {
 }
 
 @media (max-width: 1100px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
+
   .kpi-band {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1674,7 +1813,13 @@ strong {
   }
 
   .hero-right {
-    align-items: flex-start;
+    justify-items: start;
+    text-align: left;
+  }
+
+  .hero-live-controls,
+  .hero-status-block {
+    justify-items: start;
   }
 
   .history-stats {

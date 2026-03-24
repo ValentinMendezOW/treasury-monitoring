@@ -7,6 +7,7 @@ import math
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import mean
 from typing import Any
 
 from src.config_loader import ConfigLoader
@@ -137,6 +138,33 @@ SCENARIO_TEMPLATES: dict[str, dict[str, Any]] = {
             "CIBC_SECONDARY_SPREAD_5Y": 145.0,
             "CIBC_CDS_5Y": 365.0,
             "EQUITY_VOL_VIX": 56.0,
+        },
+    },
+    "oil_price_shock": {
+        "name": "Oil Price Shock",
+        "description": "Brent crude gaps higher and propagates into CDS, FX, volatility, and funding-watch indicators.",
+        "expected_level": "level_2_HEIGHTENED",
+        "stress_tier": "heightened",
+        "focus_signals": [
+            "BRENT_OIL_USD",
+            "CIBC_CDS_5Y",
+            "PEER_CDS_DIVERGENCE",
+            "USDCAD_FX",
+            "EQUITY_VOL_VIX",
+            "FACTIVA_SENTIMENT_CIBC",
+        ],
+        "expected_kpis": {
+            "non_green": "5-7",
+            "critical": "1-2",
+            "stress_score": "8-13",
+        },
+        "overrides": {
+            "BRENT_OIL_USD": 135.0,
+            "CIBC_CDS_5Y": 185.0,
+            "PEER_CDS_DIVERGENCE": 28.0,
+            "USDCAD_FX": 1.41,
+            "EQUITY_VOL_VIX": 34.0,
+            "FACTIVA_SENTIMENT_CIBC": -0.42,
         },
     },
 }
@@ -358,6 +386,8 @@ class TreasurySentinelService:
             return "credit_and_funding"
         if "FX" in sid:
             return "fx"
+        if "OIL" in sid or "BRENT" in sid or "WTI" in sid:
+            return "macro_and_commodities"
         if "SENTIMENT" in sid:
             return "sentiment"
         if "SOFR" in sid or "SONIA" in sid or "OVERNIGHT" in sid or "CORRA" in sid:
@@ -421,6 +451,188 @@ class TreasurySentinelService:
             reverse=True,
         )
         return output
+
+    def _format_signal_value(self, value: float | None, unit: str | None) -> str:
+        if value is None or not math.isfinite(float(value)):
+            return "-"
+        numeric = float(value)
+        if unit == "bps":
+            return f"{numeric:.1f} bps"
+        if unit == "percent":
+            return f"{numeric:.2f}%"
+        if unit == "rate":
+            return f"{numeric:.4f}"
+        if unit == "index_level":
+            return f"{numeric:.2f}"
+        if unit == "usd_per_barrel":
+            return f"${numeric:.2f}/bbl"
+        if unit == "sentiment_score":
+            return f"{numeric:+.2f}"
+        return f"{numeric:.2f}"
+
+    def _signal_context_line(self, snapshot: SignalSnapshot) -> str:
+        config = self._find_signal_config(snapshot.signal_id)
+        unit = str(config.get("unit", "")) if config else ""
+        label = str(config.get("name", snapshot.signal_id)) if config else snapshot.signal_id
+        return (
+            f"{snapshot.signal_id} | {label} | {snapshot.level.upper()} | "
+            f"current {self._format_signal_value(snapshot.value, unit)} | "
+            f"delta {self._format_signal_value(snapshot.change, unit)} | "
+            f"source {snapshot.source}"
+        )
+
+    def _pairwise_change_relationship(
+        self,
+        driver_id: str,
+        target_id: str,
+        limit: int = 90,
+    ) -> dict[str, float] | None:
+        driver_rows = self.store.recent_for_signal(driver_id, limit=limit)
+        target_rows = self.store.recent_for_signal(target_id, limit=limit)
+        pair_count = min(len(driver_rows), len(target_rows))
+        if pair_count < 10:
+            return None
+
+        driver_changes: list[float] = []
+        target_changes: list[float] = []
+        for driver_row, target_row in zip(driver_rows[-pair_count:], target_rows[-pair_count:]):
+            if not math.isfinite(driver_row.change) or not math.isfinite(target_row.change):
+                continue
+            driver_changes.append(float(driver_row.change))
+            target_changes.append(float(target_row.change))
+
+        if len(driver_changes) < 10:
+            return None
+
+        mean_driver = mean(driver_changes)
+        mean_target = mean(target_changes)
+        var_driver = sum((value - mean_driver) ** 2 for value in driver_changes)
+        var_target = sum((value - mean_target) ** 2 for value in target_changes)
+        if var_driver <= 1e-9 or var_target <= 1e-9:
+            return None
+
+        cov = sum((dx - mean_driver) * (dy - mean_target) for dx, dy in zip(driver_changes, target_changes))
+        beta = cov / var_driver
+        corr = cov / math.sqrt(var_driver * var_target)
+        return {
+            "beta": beta,
+            "corr": corr,
+            "samples": float(len(driver_changes)),
+            "driver_current": float(driver_rows[-1].value),
+            "target_current": float(target_rows[-1].value),
+        }
+
+    def _llm_system_context(self, query: str, selected_signal_id: str | None = None) -> list[str]:
+        snapshots = self.latest_signals()
+        if not snapshots:
+            return []
+
+        identity = self.config.identity()
+        escalation = self.escalation_status()
+        counts = escalation.get("counts", {})
+        snapshot_map = {row.signal_id: row for row in snapshots}
+
+        selected_snapshot = snapshot_map.get(selected_signal_id or "") if selected_signal_id else None
+        top_stressed = sorted(
+            snapshots,
+            key=lambda row: (LEVEL_WEIGHT.get(row.level, 0), abs(row.change)),
+            reverse=True,
+        )[:6]
+
+        ewi_ids = [
+            "CIBC_CDS_5Y",
+            "PEER_CDS_DIVERGENCE",
+            "CIBC_SECONDARY_SPREAD_5Y",
+            "BRENT_OIL_USD",
+            "USDCAD_FX",
+            "SOFR_RATE",
+            "EQUITY_VOL_VIX",
+            "FACTIVA_SENTIMENT_CIBC",
+            "FACTIVA_SENTIMENT_COUNTRY",
+        ]
+        ewi_lines = [
+            self._signal_context_line(snapshot_map[signal_id])
+            for signal_id in ewi_ids
+            if signal_id in snapshot_map
+        ]
+
+        institution_lines = [
+            "Institution context:",
+            f"- {identity.get('business_context', 'Canadian universal bank with treasury, funding, and credit-spread sensitivity.')}",
+            f"- Primary currency: {identity.get('primary_currency', 'CAD')}. Key FX pairs: {', '.join(identity.get('key_fx_pairs', [])) or 'USDCAD, EURCAD'}.",
+            f"- Core regulators: {identity.get('regulators', {}).get('primary', 'OSFI')} and {', '.join(identity.get('regulators', {}).get('secondary', [])) or 'Bank of Canada, CDIC'}.",
+        ]
+        for note in identity.get("scenario_sensitivities", []) or []:
+            institution_lines.append(f"- {note}")
+
+        dashboard_lines = [
+            "Current dashboard state:",
+            (
+                f"- Escalation level {str(escalation.get('escalation_level', 'level_0_BAU')).replace('_', ' ')} | "
+                f"green {counts.get('green', 0)} | yellow {counts.get('yellow', 0)} | "
+                f"orange {counts.get('orange', 0)} | red {counts.get('red', 0)} | black {counts.get('black', 0)}"
+            ),
+        ]
+        if selected_snapshot is not None:
+            dashboard_lines.append(f"- Selected signal: {self._signal_context_line(selected_snapshot)}")
+        if top_stressed:
+            dashboard_lines.append("- Highest-priority live signals:")
+            dashboard_lines.extend(f"  - {self._signal_context_line(snapshot)}" for snapshot in top_stressed)
+        if ewi_lines:
+            dashboard_lines.append("- Key EWIs to consider in cross-indicator reasoning:")
+            dashboard_lines.extend(f"  - {line}" for line in ewi_lines)
+
+        lower_query = query.lower()
+        backtest_lines: list[str] = []
+        if any(token in lower_query for token in {"oil", "brent", "wti", "barrel"}) and "BRENT_OIL_USD" in snapshot_map:
+            relationship_targets = [
+                "CIBC_CDS_5Y",
+                "PEER_CDS_DIVERGENCE",
+                "USDCAD_FX",
+                "EQUITY_VOL_VIX",
+                "CIBC_SECONDARY_SPREAD_5Y",
+                "FACTIVA_SENTIMENT_CIBC",
+            ]
+            relations: list[tuple[str, dict[str, float]]] = []
+            for target_id in relationship_targets:
+                if target_id not in snapshot_map:
+                    continue
+                relation = self._pairwise_change_relationship("BRENT_OIL_USD", target_id, limit=90)
+                if relation is not None:
+                    relations.append((target_id, relation))
+            relations.sort(key=lambda item: abs(item[1]["corr"]), reverse=True)
+
+            if relations:
+                oil_now = snapshot_map["BRENT_OIL_USD"].value
+                dashboard_lines.append(
+                    f"- Current Brent context: {self._format_signal_value(oil_now, 'usd_per_barrel')} with dashboard level {snapshot_map['BRENT_OIL_USD'].level.upper()}."
+                )
+                backtest_lines.append("Recent backtesting relationships versus Brent oil (last ~90 aligned cycles):")
+                for target_id, relation in relations[:5]:
+                    target_cfg = self._find_signal_config(target_id)
+                    target_unit = str(target_cfg.get("unit", "")) if target_cfg else ""
+                    target_name = str(target_cfg.get("name", target_id)) if target_cfg else target_id
+                    beta = relation["beta"]
+                    corr = relation["corr"]
+                    implied_to_135 = (135.0 - oil_now) * beta
+                    sample_count = int(relation["samples"])
+                    unit_label = target_unit or "units"
+                    backtest_lines.append(
+                        f"- {target_id} ({target_name}): +$1/bbl in Brent has recently coincided with {beta:+.3f} {unit_label} "
+                        f"average cycle change over ~{sample_count} aligned observations; corr {corr:+.2f}; "
+                        f"linear move from current Brent to $135 implies roughly {implied_to_135:+.2f} {unit_label} versus current level."
+                    )
+
+        if not backtest_lines:
+            backtest_lines.append(
+                "Backtesting guidance: when answering hypotheticals, use recent live dashboard directionality and only quantify moves when the provided empirical relationships are strong enough."
+            )
+
+        return [
+            "\n".join(institution_lines),
+            "\n".join(dashboard_lines),
+            "\n".join(backtest_lines),
+        ]
 
     async def run_cycle(
         self,
@@ -866,10 +1078,16 @@ class TreasurySentinelService:
         query: str,
         recency: str | None = None,
         history: list[dict[str, str]] | None = None,
+        selected_signal_id: str | None = None,
     ) -> dict[str, object]:
         source = self.data_sources.get("perplexity_finance")
         if not isinstance(source, PerplexityFinanceSource):
             raise RuntimeError("External finance LLM source is not configured.")
+        if not self.latest_signals():
+            await self.run_cycle(
+                route_notifications=False,
+                cycle_context={"mode": "llm_context_seed"},
+            )
 
         sanitized_history: list[dict[str, str]] = []
         for turn in history or []:
@@ -885,6 +1103,7 @@ class TreasurySentinelService:
                     query=query,
                     recency=recency,
                     conversation_history=sanitized_history,
+                    system_context=self._llm_system_context(query=query, selected_signal_id=selected_signal_id),
                 ),
                 timeout=self.llm_query_timeout_seconds,
             )

@@ -29,18 +29,20 @@ export function EscalationBanner({ escalation, lastRefresh, running, onRunLiveCy
         <p>
           Automated signal ingestion, threshold breach detection, escalation routing, and agent-assisted scenario analysis and response support.
         </p>
-      </div>
-
-      <div className="hero-right">
         <div className="hero-status-block">
           <span className="hero-status-label">Current Crisis Level</span>
           <div className="hero-chip">{pretty(escalation.escalation_level)}</div>
           <small>Derived from the live mix of yellow, orange, and red threshold breaks.</small>
         </div>
-        <button onClick={onRunLiveCycle} className="btn-strong" disabled={running}>
-          {running ? "Scanning..." : "Run Live Scan"}
-        </button>
-        <small>Last refresh: {lastRefresh || "-"}</small>
+      </div>
+
+      <div className="hero-right">
+        <div className="hero-live-controls">
+          <button onClick={onRunLiveCycle} className="btn-strong" disabled={running}>
+            {running ? "Scanning..." : "Run Live Scan"}
+          </button>
+          <small>Last refresh: {lastRefresh || "-"}</small>
+        </div>
       </div>
 
       <p className="hero-helper-copy">

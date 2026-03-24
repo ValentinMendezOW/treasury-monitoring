@@ -40,6 +40,7 @@ class PerplexityFinanceQueryRequest(BaseModel):
     query: str = Field(min_length=8, max_length=1200)
     recency: str | None = Field(default="day")
     history: list[PerplexityFinanceHistoryTurn] = Field(default_factory=list, max_length=20)
+    selected_signal_id: str | None = Field(default=None, max_length=120)
 
 
 @router.get("/signals")
@@ -201,6 +202,7 @@ async def query_perplexity_finance(
             query=request.query,
             recency=request.recency,
             history=[turn.model_dump(mode="json") for turn in request.history],
+            selected_signal_id=request.selected_signal_id,
         )
     except (ValueError, RuntimeError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

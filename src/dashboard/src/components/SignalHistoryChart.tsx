@@ -122,8 +122,24 @@ export function SignalHistoryChart({
   return (
     <section className="panel chart-panel history-revamp">
       <div className="section-head">
-        <h2>Signal History</h2>
-        <span>Threshold-basis trend with live band overlays</span>
+        <div>
+          <h2>Signal History</h2>
+          <span>Threshold-basis trend with live band overlays</span>
+        </div>
+        <div className="history-view-pills" aria-label="Demo view controls">
+          <button type="button" className="history-view-pill active" disabled>
+            Current
+          </button>
+          <button type="button" className="history-view-pill" disabled>
+            Day
+          </button>
+          <button type="button" className="history-view-pill" disabled>
+            Month
+          </button>
+          <button type="button" className="history-view-pill" disabled>
+            Year
+          </button>
+        </div>
       </div>
       <p className="history-selected">
         {selectedSignal
