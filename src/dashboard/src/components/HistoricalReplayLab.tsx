@@ -65,6 +65,13 @@ function formatNumber(value: number | null, decimals = 4): string {
   return value.toFixed(decimals);
 }
 
+function dayCountLabel(count: number): string {
+  if (!count) {
+    return "No days";
+  }
+  return `${count} ${count === 1 ? "day" : "days"}`;
+}
+
 export function HistoricalReplayLab({
   frames,
   signalPoints,
@@ -174,7 +181,7 @@ export function HistoricalReplayLab({
               <h3>Playback Controls</h3>
               <small>Step through threshold reactions for the selected signal</small>
             </div>
-            <span className="replay-level-tag">{frames.length ? `${frames.length} frames` : "No frames"}</span>
+            <span className="replay-level-tag">{dayCountLabel(frames.length)}</span>
           </div>
           <label>
             Signal
@@ -240,7 +247,7 @@ export function HistoricalReplayLab({
           <div className="replay-stats">
             <article>
               <small>Replay Window</small>
-              <strong>{frames.length} frames</strong>
+              <strong>{dayCountLabel(frames.length)}</strong>
               <span>
                 {meta?.start_timestamp_utc ? new Date(meta.start_timestamp_utc).toLocaleDateString() : "-"} to{" "}
                 {meta?.end_timestamp_utc ? new Date(meta.end_timestamp_utc).toLocaleDateString() : "-"}

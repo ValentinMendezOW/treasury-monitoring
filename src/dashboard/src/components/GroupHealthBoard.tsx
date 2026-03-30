@@ -6,6 +6,15 @@ type Props = {
   onSelectSignal: (signalId: string) => void;
 };
 
+function titleCaseTheme(theme: string): string {
+  return theme
+    .replaceAll("_", " ")
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 export function GroupHealthBoard({ groups, onSelectSignal }: Props) {
   return (
     <section className="panel">
@@ -25,7 +34,7 @@ export function GroupHealthBoard({ groups, onSelectSignal }: Props) {
             }}
           >
             <div>
-              <strong>{group.group.replaceAll("_", " ")}</strong>
+              <strong>{titleCaseTheme(group.group)}</strong>
               <small>
                 {group.non_green}/{group.signals} non-green | avg trigger move {group.avg_abs_change.toFixed(2)}
               </small>
