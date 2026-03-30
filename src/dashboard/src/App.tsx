@@ -131,6 +131,7 @@ export default function App() {
   const [savingThresholds, setSavingThresholds] = useState(false);
   const [lastRefresh, setLastRefresh] = useState("");
   const [error, setError] = useState("");
+  const [agentStateSourceLabel, setAgentStateSourceLabel] = useState("Live dashboard state");
   const [replayFrames, setReplayFrames] = useState<HistoricalReplayFrame[]>([]);
   const [replayMeta, setReplayMeta] = useState<HistoricalReplayMeta | null>(null);
   const [replaySignalPoints, setReplaySignalPoints] = useState<HistoricalReplaySignalPoint[]>([]);
@@ -372,6 +373,7 @@ export default function App() {
 
     try {
       await hydrateDashboard();
+      setAgentStateSourceLabel("Live dashboard state from the latest scan");
       if (cycleError) {
         setError(`Live cycle request had an issue: ${cycleError}. Showing latest available state.`);
       }
@@ -394,6 +396,7 @@ export default function App() {
     cycleRequestInFlightRef.current = true;
     setRunningScenario(true);
     setError("");
+    const selectedTemplate = scenarioTemplates.find((template) => template.id === selectedTemplateId) ?? null;
     try {
       await apiPost(
         "/run-cycle",
@@ -404,6 +407,7 @@ export default function App() {
         { timeoutMs: 90000, retries: 2 },
       );
       await hydrateDashboard();
+      setAgentStateSourceLabel(`Applied preset: ${selectedTemplate?.name ?? selectedTemplateId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run template scenario.");
     } finally {
@@ -429,6 +433,7 @@ export default function App() {
         { timeoutMs: 90000, retries: 2 },
       );
       await hydrateDashboard();
+      setAgentStateSourceLabel("Applied manual stress test from the Manual Override Builder");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to run custom scenario.");
     } finally {
@@ -740,6 +745,7 @@ export default function App() {
         <AgentPanel
           result={agentResult}
           running={runningAgent}
+          stateSourceLabel={agentStateSourceLabel}
           onRun={() => {
             void runInterpretation();
           }}

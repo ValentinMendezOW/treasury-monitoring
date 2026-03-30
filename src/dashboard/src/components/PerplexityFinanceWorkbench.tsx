@@ -414,7 +414,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
         <h2>LLM Market Context Tool</h2>
         <div className="section-head-actions">
           <span>
-            Dashboard-aware, cited market reasoning for CIBC. Uses live EWIs, cross-indicator logic, and recent backtesting instead of generic answers.
+            Each answer combines external web evidence with the current dashboard state: CIBC focus signal, current non-green EWIs, escalation level, recent signal relationships, and chat history.
           </span>
           <button className="collapse-toggle" onClick={() => setOpenWhy((v) => !v)}>
             {openWhy ? "Hide Why This Is Good" : "Why This Is Good"}
@@ -463,16 +463,20 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
           <div className="sonar-chat-head">
             <div>
               <h3>Chatbot</h3>
-              <small>Live dashboard context is injected into each answer.</small>
+              <small>The backend passes live dashboard state and recent signal relationships into the prompt before querying the external model.</small>
             </div>
             <label>
-              Recency
+              Web Evidence Window
               <select value={recency} onChange={(event) => setRecency(event.target.value)}>
                 <option value="day">day</option>
                 <option value="week">week</option>
                 <option value="month">month</option>
               </select>
             </label>
+          </div>
+
+          <div className="sonar-explainer">
+            <p><strong>How answers are built:</strong> the tool sends your question together with the current escalation level, selected signal, live non-green watchlist, recent cross-indicator / backtesting context, and prior chat turns; the model then searches fresh web sources within the evidence window above and returns a cited answer.</p>
           </div>
 
           <div className="sonar-context-strip">
@@ -558,6 +562,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
             </button>
           </form>
           {error ? <small className="sonar-error">{error}</small> : null}
+          <small className="sonar-footnote">Web Evidence Window changes the freshness filter for external market sources; it does not change the internal dashboard history window.</small>
           {latestAnswer?.confidence != null ? (
             <small className="sonar-footnote">Latest confidence: {(latestAnswer.confidence * 100).toFixed(0)}%</small>
           ) : null}

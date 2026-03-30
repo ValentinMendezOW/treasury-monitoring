@@ -141,6 +141,7 @@ export function SignalHistoryChart({
           </button>
         </div>
       </div>
+      <p className="history-demo-note">Demo only: Day / Month / Year views are illustrative labels; separate historical datasets are not yet wired for those buttons.</p>
       <p className="history-selected">
         {selectedSignal
           ? `${signalLabel} • plotted on ${metricLabel(primaryMetric, signalConfig?.unit)}`

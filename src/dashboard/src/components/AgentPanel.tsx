@@ -4,10 +4,11 @@ import type { InterpretationResult } from "../types";
 type Props = {
   result: InterpretationResult | null;
   running: boolean;
+  stateSourceLabel: string;
   onRun: () => void;
 };
 
-export function AgentPanel({ result, running, onRun }: Props) {
+export function AgentPanel({ result, running, stateSourceLabel, onRun }: Props) {
   return (
     <section className="panel">
       <div className="section-head">
@@ -17,9 +18,11 @@ export function AgentPanel({ result, running, onRun }: Props) {
         </button>
       </div>
 
-      <p className="collapsed-hint">
-        Current mode uses local retrieval plus deterministic templates. It is separate from the external LLM tool and does not require an external API key.
-      </p>
+      <div className="agent-explainer">
+        <p><strong>Current input state:</strong> {stateSourceLabel}</p>
+        <p>This module uses the dashboard state currently on screen when you click <strong>Generate Interpretation</strong>. Changing a preset selector alone does nothing until you apply the preset or run a manual stress test.</p>
+        <p>Current build is illustrative: it uses local retrieval plus deterministic templates rather than an external model, but the same workflow could be made fully functional in production.</p>
+      </div>
 
       {!result ? (
         <p className="empty-text">Run the agent to generate historical parallels, contagion analysis, and a draft escalation email.</p>

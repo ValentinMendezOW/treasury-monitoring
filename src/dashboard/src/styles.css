@@ -624,6 +624,13 @@ strong {
   color: #1f4f89;
 }
 
+.history-demo-note {
+  margin: -4px 0 0;
+  color: #b42338;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
 .history-selected {
   margin: -2px 0 2px;
   color: var(--ink-soft);
@@ -1173,6 +1180,21 @@ strong {
   gap: 10px;
 }
 
+.agent-explainer {
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.82);
+  padding: 10px;
+  display: grid;
+  gap: 6px;
+}
+
+.agent-explainer p {
+  margin: 0;
+  font-size: 0.83rem;
+  line-height: 1.45;
+}
+
 .agent-grid article {
   border: 1px solid #dce5f2;
   border-radius: 12px;
@@ -1319,6 +1341,19 @@ strong {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.sonar-explainer {
+  border: 1px solid #dce5f2;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.84);
+  padding: 10px;
+}
+
+.sonar-explainer p {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
 }
 
 .sonar-context-pill {
