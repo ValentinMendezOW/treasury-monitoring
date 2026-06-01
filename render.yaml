@@ -20,3 +20,5 @@ services:
         value: 300
       - key: POLLING_INTERVAL_SECONDS
         value: 900
+      - key: PRESENTATION_PROFILE
+        value: cibc

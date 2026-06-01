@@ -4,6 +4,7 @@ export type ThresholdRule = Record<string, number | string>;
 
 export type SignalConfig = {
   id: string;
+  display_id?: string;
   name: string;
   description?: string;
   source: string;
@@ -12,6 +13,17 @@ export type SignalConfig = {
   unit?: string;
   direction?: string;
   thresholds: Partial<Record<Level, ThresholdRule>>;
+};
+
+export type PresentationConfig = {
+  profile: string;
+  show_institution_branding: boolean;
+  institution_name: string;
+  generic_institution_name: string;
+  generic_institution_reference: string;
+  controlled_by: string;
+  signal_aliases: Record<string, string>;
+  text_replacements: Record<string, string>;
 };
 
 export type SignalSnapshot = {

@@ -66,8 +66,14 @@ The application is now suitable for stakeholder demos: it loads reliably, suppor
   - `PPLX_FINANCE_RECENCY=day`
   - `PPLX_FINANCE_TTL_SECONDS=300`
   - `NOTIFICATION_COOLDOWN_SECONDS=300`
+  - `PRESENTATION_PROFILE=cibc` or `PRESENTATION_PROFILE=generic`
 
 ## Operator Runbook (Redeploy)
+### Branding Profile
+- Default mode is `PRESENTATION_PROFILE=cibc`, which preserves the current institution-specific demo.
+- Use `PRESENTATION_PROFILE=generic` on Render to mask institution-specific display labels, suggested LLM questions, and LLM prompt framing while keeping the internal signal IDs and scenario logic unchanged.
+- The active profile is shown as read-only status in the collapsed methodology/settings panel.
+
 ### Render (backend)
 1. Open Render service `treasury-monitoring-api`.
 2. Click `Manual Deploy` -> `Deploy latest commit`.

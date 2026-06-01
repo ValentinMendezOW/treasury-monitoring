@@ -1,7 +1,8 @@
 import React, { FormEvent, KeyboardEvent, ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { apiPost } from "../lib/api";
+import { aliasSignalId, institutionName, institutionReference, presentText } from "../lib/presentation";
 import { displaySignalLabel } from "../lib/thresholds";
-import type { PerplexityChatHistoryTurn, PerplexityFinanceAnswer, SignalConfig, SignalSnapshot } from "../types";
+import type { PerplexityChatHistoryTurn, PerplexityFinanceAnswer, PresentationConfig, SignalConfig, SignalSnapshot } from "../types";
 
 type ChatTurn = {
   id: string;
@@ -10,13 +11,16 @@ type ChatTurn = {
   payload?: PerplexityFinanceAnswer;
 };
 
-const SUGGESTED_QUESTIONS = [
-  "What happens if oil prices go to USD 135 a barrel, and what happens to CIBC's 5 year CDS spread?",
-  "If oil prices go to USD 135 a barrel, which treasury and liquidity metrics for CIBC will be impacted and by how much?",
-  "What are the impacted EWIs for CIBC if oil prices go to USD 135 a barrel?",
-  "Which dashboard signals have shown the strongest recent relationship to Brent oil in the backtest window?",
-  "If Brent spikes sharply, which dashboard indicators would likely move first and which would likely lag?",
-];
+function suggestedQuestions(presentationConfig: PresentationConfig): string[] {
+  const institution = institutionName(presentationConfig);
+  return [
+    `What happens if oil prices go to USD 135 a barrel, and what happens to ${institution}'s 5 year CDS spread?`,
+    `If oil prices go to USD 135 a barrel, which treasury and liquidity metrics for ${institution} will be impacted and by how much?`,
+    `What are the impacted EWIs for ${institution} if oil prices go to USD 135 a barrel?`,
+    "Which dashboard signals have shown the strongest recent relationship to Brent oil in the backtest window?",
+    "If Brent spikes sharply, which dashboard indicators would likely move first and which would likely lag?",
+  ];
+}
 
 type AnswerBlock =
   | { type: "heading"; text: string }
@@ -287,9 +291,10 @@ type Props = {
   selectedSignalId: string;
   signals: SignalSnapshot[];
   signalConfigs: SignalConfig[];
+  presentationConfig: PresentationConfig;
 };
 
-export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalConfigs }: Props) {
+export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalConfigs, presentationConfig }: Props) {
   const [openWhy, setOpenWhy] = useState(false);
   const [showSuggestions, setShowSuggestions] = useState(true);
   const [input, setInput] = useState("");
@@ -301,6 +306,9 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
     () => new Map(signalConfigs.map((config) => [config.id, config])),
     [signalConfigs],
   );
+  const institution = institutionName(presentationConfig);
+  const institutionRef = institutionReference(presentationConfig);
+  const questions = useMemo(() => suggestedQuestions(presentationConfig), [presentationConfig]);
   const selectedSignalName = selectedSignalId ? displaySignalLabel(signalConfigMap.get(selectedSignalId) ?? null, selectedSignalId) : "";
   const stressedSignals = useMemo(
     () =>
@@ -318,9 +326,22 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
     {
       id: "seed",
       role: "assistant",
-      text: "Ask the LLM tool for cited, dashboard-aware market context tied to CIBC treasury and liquidity signals. Hypotheticals should reference the live EWIs and recent backtesting relationships when available.",
+      text: `Ask the LLM tool for cited, dashboard-aware market context tied to ${institutionRef} treasury and liquidity signals. Hypotheticals should reference the live EWIs and recent backtesting relationships when available.`,
     },
   ]);
+
+  useEffect(() => {
+    setTurns((prev) =>
+      prev.map((turn) =>
+        turn.id === "seed"
+          ? {
+              ...turn,
+              text: `Ask the LLM tool for cited, dashboard-aware market context tied to ${institutionRef} treasury and liquidity signals. Hypotheticals should reference the live EWIs and recent backtesting relationships when available.`,
+            }
+          : turn,
+      ),
+    );
+  }, [institutionRef]);
 
   useEffect(() => {
     const inputEl = inputRef.current;
@@ -363,11 +384,18 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
         history,
         selected_signal_id: selectedSignalId || null,
       });
+      const displayResult: PerplexityFinanceAnswer = {
+        ...result,
+        answer: presentText(result.answer, presentationConfig),
+        key_drivers: result.key_drivers.map((driver) => presentText(driver, presentationConfig)),
+        configuration_hint: result.configuration_hint ? presentText(result.configuration_hint, presentationConfig) : result.configuration_hint,
+        error_reason: result.error_reason ? presentText(result.error_reason, presentationConfig) : result.error_reason,
+      };
       const assistantTurn: ChatTurn = {
         id: `a-${Date.now()}`,
         role: "assistant",
-        text: normalizeAssistantBody(result.answer),
-        payload: result,
+        text: normalizeAssistantBody(displayResult.answer),
+        payload: displayResult,
       };
       setTurns((prev) => [...prev, assistantTurn]);
     } catch (err) {
@@ -414,7 +442,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
         <h2>LLM Market Context Tool</h2>
         <div className="section-head-actions">
           <span>
-            Each answer combines external web evidence with the current dashboard state: CIBC focus signal, current non-green EWIs, escalation level, recent signal relationships, and chat history.
+            Each answer combines external web evidence with the current dashboard state: focus signal, current non-green EWIs, escalation level, recent signal relationships, and chat history.
           </span>
           <button className="collapse-toggle" onClick={() => setOpenWhy((v) => !v)}>
             {openWhy ? "Hide Why This Is Good" : "Why This Is Good"}
@@ -429,7 +457,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
             <ul>
               <li>Transforms static dashboard review into interactive, analyst-style interrogation of live context.</li>
               <li>Supports escalation decisions with cited web evidence, not just internal signal math.</li>
-              <li>Injects live dashboard state and recent signal relationships into the prompt so the answer is tied to CIBC, not a generic market summary.</li>
+              <li>Injects live dashboard state and recent signal relationships into the prompt so the answer is tied to {institutionRef}, not a generic market summary.</li>
               <li>Improves demo credibility by showing how operators can probe drivers in real time.</li>
               <li>Keeps risk controls: sentiment score still mapped into the same threshold framework.</li>
             </ul>
@@ -450,7 +478,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
               </button>
             </div>
             <div className="sonar-question-list">
-              {SUGGESTED_QUESTIONS.map((question) => (
+              {questions.map((question) => (
                 <button key={question} className="sonar-question-btn" onClick={() => void ask(question)} disabled={loading}>
                   {question}
                 </button>
@@ -489,7 +517,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
               <span className="sonar-context-pill">
                 Live watchlist:
                 {" "}
-                {stressedSignals.map((signal) => `${signal.id} ${signal.level} ${signal.delta}`).join(" • ")}
+                {stressedSignals.map((signal) => `${aliasSignalId(signal.id, presentationConfig)} ${signal.level} ${signal.delta}`).join(" • ")}
               </span>
             ) : (
               <span className="sonar-context-pill">Live watchlist: no non-green signals</span>
@@ -555,7 +583,7 @@ export function PerplexityFinanceWorkbench({ selectedSignalId, signals, signalCo
               onChange={(event) => setInput(event.target.value)}
               onKeyDown={onInputKeyDown}
               rows={1}
-              placeholder="Ask the LLM tool about oil shocks, spreads, rates, FX, or which CIBC EWIs move next..."
+              placeholder={`Ask the LLM tool about oil shocks, spreads, rates, FX, or which ${institution} EWIs move next...`}
             />
             <button className="btn-strong" type="submit" disabled={loading || input.trim().length < 8}>
               {loading ? "Asking..." : "Ask LLM Tool"}

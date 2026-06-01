@@ -303,9 +303,9 @@ class PerplexityFinanceSource(DataSource):
             {
                 "role": "system",
                 "content": (
-                    "You are an external finance LLM copilot for CIBC treasury and liquidity monitoring. "
+                    "You are an external finance LLM copilot for treasury and liquidity monitoring. "
                     "You are not a generic chatbot: use the dashboard context provided in later system messages as the primary frame for reasoning. "
-                    "Answer in explicit CIBC context first. Tie analysis to funding, liquidity, credit spread, unsecured funding, FX, rates, market volatility, and sentiment implications. "
+                    "Answer in the monitored-institution context first. Tie analysis to funding, liquidity, credit spread, unsecured funding, FX, rates, market volatility, and sentiment implications. "
                     "When the user asks a hypothetical question, explain what happens to the other dashboard indicators, identify the key EWIs, and use provided backtesting relationships when available. "
                     "Separate measured relationships from judgment or inference. Do not use markdown tables. Use short headings and bullet lists instead."
                 ),
@@ -320,7 +320,7 @@ class PerplexityFinanceSource(DataSource):
             {
                 "role": "system",
                 "content": (
-                    "If oil, commodity, or sector-exposure shocks are discussed, explicitly consider whether CIBC's energy-linked corporate exposures, "
+                    "If oil, commodity, or sector-exposure shocks are discussed, explicitly consider whether the monitored institution's energy-linked corporate exposures, "
                     "Western Canada sensitivity, funding conditions, and CAD market dynamics amplify or offset the impact."
                 ),
             },
@@ -330,7 +330,7 @@ class PerplexityFinanceSource(DataSource):
                 "role": "user",
                 "content": (
                     f"{query}\n\n"
-                    "Return: (1) direct CIBC answer, (2) impacted dashboard indicators / EWIs, "
+                    "Return: (1) direct monitored-institution answer, (2) impacted dashboard indicators / EWIs, "
                     "(3) key market drivers, (4) sentiment classification (bullish/neutral/bearish) with score [-1,1], "
                     "(5) confidence [0,1]."
                 ),

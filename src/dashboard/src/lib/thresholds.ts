@@ -450,7 +450,7 @@ export function displaySignalLabel(config: SignalConfig | null, signalId: string
     return signalId;
   }
   if (signalId === "CIBC_CDS_5Y") {
-    return `${config.name} (${signalId})`;
+    return `${config.name} (${config.display_id ?? signalId})`;
   }
   return config.name;
 }

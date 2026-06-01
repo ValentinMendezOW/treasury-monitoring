@@ -24,7 +24,7 @@ export function HotspotList({ hotspots, selectedSignalId, onSelectSignal }: Prop
             >
               <div className="hotspot-main">
                 <strong>{signal.name}</strong>
-                <small>{signal.signal_id === "CIBC_CDS_5Y" ? signal.signal_id : "cycle delta shown at right"}</small>
+                <small>{signal.signal_id === "CIBC_CDS_5Y" ? "anchor CDS signal" : "cycle delta shown at right"}</small>
               </div>
               <div className="hotspot-side">
                 <span className={`pill pill-${signal.level}`}>{signal.level.toUpperCase()}</span>

@@ -10,6 +10,15 @@ import { ScenarioLab } from "./components/ScenarioLab";
 import { SignalGrid } from "./components/SignalGrid";
 import { SignalHistoryChart } from "./components/SignalHistoryChart";
 import { apiDelete, apiGet, apiPost } from "./lib/api";
+import {
+  DEFAULT_PRESENTATION_CONFIG,
+  presentDashboardState,
+  presentInterpretationResult,
+  presentScenarioTemplate,
+  presentSignalConfig,
+  presentSignalSnapshot,
+  presentText,
+} from "./lib/presentation";
 import "./styles.css";
 import type {
   AuditEvent,
@@ -20,6 +29,7 @@ import type {
   HistoricalReplaySignalPoint,
   InterpretationResult,
   Level,
+  PresentationConfig,
   ScenarioTemplate,
   SignalConfig,
   SignalSnapshot,
@@ -118,6 +128,7 @@ function buildKpiPolicies(expectedSignals: number): KpiPolicy[] {
 export default function App() {
   const [dashboard, setDashboard] = useState<DashboardState>(EMPTY_DASHBOARD);
   const [signalConfigs, setSignalConfigs] = useState<SignalConfig[]>([]);
+  const [presentationConfig, setPresentationConfig] = useState<PresentationConfig>(DEFAULT_PRESENTATION_CONFIG);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [scenarioTemplates, setScenarioTemplates] = useState<ScenarioTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
@@ -150,6 +161,31 @@ export default function App() {
   const selectedSignalConfig = useMemo(
     () => signalConfigs.find((config) => config.id === selectedSignalId) ?? null,
     [selectedSignalId, signalConfigs],
+  );
+
+  const displaySignalConfigs = useMemo(
+    () => signalConfigs.map((config) => presentSignalConfig(config, presentationConfig)),
+    [presentationConfig, signalConfigs],
+  );
+
+  const selectedDisplaySignalConfig = useMemo(
+    () => displaySignalConfigs.find((config) => config.id === selectedSignalId) ?? null,
+    [selectedSignalId, displaySignalConfigs],
+  );
+
+  const displayDashboard = useMemo(
+    () => presentDashboardState(dashboard, presentationConfig),
+    [dashboard, presentationConfig],
+  );
+
+  const displayScenarioTemplates = useMemo(
+    () => scenarioTemplates.map((template) => presentScenarioTemplate(template, presentationConfig)),
+    [presentationConfig, scenarioTemplates],
+  );
+
+  const displayAgentResult = useMemo(
+    () => presentInterpretationResult(agentResult, presentationConfig),
+    [agentResult, presentationConfig],
   );
 
   const kpiCards = useMemo<KpiCard[]>(() => {
@@ -203,6 +239,16 @@ export default function App() {
   async function loadSignalConfigs(): Promise<void> {
     const configs = await apiGet<SignalConfig[]>("/config/signals", { retries: 2 });
     setSignalConfigs(configs);
+  }
+
+  async function loadPresentationConfig(): Promise<void> {
+    const config = await apiGet<PresentationConfig>("/config/presentation", { retries: 2 });
+    setPresentationConfig({
+      ...DEFAULT_PRESENTATION_CONFIG,
+      ...config,
+      signal_aliases: config.signal_aliases ?? {},
+      text_replacements: config.text_replacements ?? {},
+    });
   }
 
   async function loadScenarioTemplates(): Promise<void> {
@@ -561,7 +607,7 @@ export default function App() {
   useEffect(() => {
     const boot = async () => {
       try {
-        await Promise.all([loadScenarioTemplates(), loadReplayPresets(), loadSignalConfigs()]);
+        await Promise.all([loadPresentationConfig(), loadScenarioTemplates(), loadReplayPresets(), loadSignalConfigs()]);
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load dashboard configuration.");
       }
@@ -646,8 +692,8 @@ export default function App() {
 
       <section className="grid-main">
         <SignalGrid
-          signals={dashboard.signals}
-          signalConfigs={signalConfigs}
+          signals={displayDashboard.signals}
+          signalConfigs={displaySignalConfigs}
           selectedSignalId={selectedSignalId}
           onSelectSignal={(id) => {
             void onSelectSignal(id);
@@ -655,7 +701,7 @@ export default function App() {
         />
         <div className="stack-right">
           <GroupHealthBoard
-            groups={dashboard.group_health}
+            groups={displayDashboard.group_health}
             onSelectSignal={(id) => {
               void onSelectSignal(id);
             }}
@@ -666,10 +712,10 @@ export default function App() {
       <section className="row-full">
         <SignalHistoryChart
           signalId={selectedSignalId}
-          signalConfig={selectedSignalConfig}
-          signalConfigs={signalConfigs}
-          points={signalHistory}
-          signals={dashboard.signals}
+          signalConfig={selectedDisplaySignalConfig}
+          signalConfigs={displaySignalConfigs}
+          points={signalHistory.map((signal) => presentSignalSnapshot(signal, presentationConfig))}
+          signals={displayDashboard.signals}
           onSelectSignal={(id) => {
             void onSelectSignal(id);
           }}
@@ -678,11 +724,11 @@ export default function App() {
 
       <section className="row-full">
         <ScenarioLab
-          templates={scenarioTemplates}
+          templates={displayScenarioTemplates}
           selectedTemplateId={selectedTemplateId}
           customOverrides={customOverrides}
           running={runningScenario}
-          signalConfigs={signalConfigs}
+          signalConfigs={displaySignalConfigs}
           onSelectTemplate={setSelectedTemplateId}
           onRunTemplate={() => {
             void runScenarioTemplate();
@@ -700,11 +746,14 @@ export default function App() {
       <section className="row-full">
         <HistoricalReplayLab
           frames={replayFrames}
-          signalPoints={replaySignalPoints}
+          signalPoints={replaySignalPoints.map((point) => ({
+            ...point,
+            name: point.name ? presentText(point.name, presentationConfig) : point.name,
+          }))}
           selectedFrameIndex={selectedReplayFrameIndex}
           selectedSignalId={selectedSignalId}
-          selectedSignalConfig={selectedSignalConfig}
-          signalConfigs={signalConfigs}
+          selectedSignalConfig={selectedDisplaySignalConfig}
+          signalConfigs={displaySignalConfigs}
           availableSignalIds={signalConfigs.length ? signalConfigs.map((config) => config.id) : replayMeta?.signals ?? []}
           demoPresets={replayPresets}
           selectedDemoPreset={selectedReplayPreset}
@@ -743,7 +792,7 @@ export default function App() {
 
       <section className="row-full">
         <AgentPanel
-          result={agentResult}
+          result={displayAgentResult}
           running={runningAgent}
           stateSourceLabel={agentStateSourceLabel}
           onRun={() => {
@@ -755,18 +804,20 @@ export default function App() {
       <section className="row-full">
         <PerplexityFinanceWorkbench
           selectedSignalId={selectedSignalId}
-          signals={dashboard.signals}
-          signalConfigs={signalConfigs}
+          signals={displayDashboard.signals}
+          signalConfigs={displaySignalConfigs}
+          presentationConfig={presentationConfig}
         />
       </section>
 
       <section className="row-full">
         <MethodologyPanel
           signalCount={dashboard.signals.length}
-          signalConfigs={signalConfigs}
+          signalConfigs={displaySignalConfigs}
           selectedSignalId={selectedSignalId}
-          selectedSignalConfig={selectedSignalConfig}
+          selectedSignalConfig={selectedDisplaySignalConfig}
           kpiPolicies={kpiPolicies}
+          presentationConfig={presentationConfig}
           savingThresholds={savingThresholds}
           onSelectSignal={(id) => {
             void onSelectSignal(id);

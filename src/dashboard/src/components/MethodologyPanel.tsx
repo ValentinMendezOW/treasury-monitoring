@@ -10,7 +10,8 @@ import {
   rowsToThresholds,
   ruleSummary,
 } from "../lib/thresholds";
-import type { Level, SignalConfig, ThresholdRule } from "../types";
+import { institutionName } from "../lib/presentation";
+import type { Level, PresentationConfig, SignalConfig, ThresholdRule } from "../types";
 
 type KpiPolicy = {
   name: string;
@@ -24,6 +25,7 @@ type Props = {
   selectedSignalId: string;
   selectedSignalConfig: SignalConfig | null;
   kpiPolicies: KpiPolicy[];
+  presentationConfig: PresentationConfig;
   savingThresholds: boolean;
   onSelectSignal: (signalId: string) => void;
   onSaveThresholds: (signalId: string, thresholds: Partial<Record<Level, ThresholdRule>>) => Promise<void>;
@@ -36,6 +38,7 @@ export function MethodologyPanel({
   selectedSignalId,
   selectedSignalConfig,
   kpiPolicies,
+  presentationConfig,
   savingThresholds,
   onSelectSignal,
   onSaveThresholds,
@@ -175,6 +178,18 @@ export function MethodologyPanel({
                   </div>
                 ))}
               </div>
+            </article>
+          </div>
+
+          <div className="methodology-grid methodology-grid-single">
+            <article>
+              <h3>Presentation Profile</h3>
+              <ul>
+                <li>Active profile: `{presentationConfig.profile}`.</li>
+                <li>Institution label: `{institutionName(presentationConfig)}`.</li>
+                <li>Institution-specific labels are {presentationConfig.show_institution_branding ? "shown" : "masked"}.</li>
+                <li>Controlled by backend environment variable `{presentationConfig.controlled_by || "PRESENTATION_PROFILE"}`; use `generic` for client-safe display or the institution-specific profile to restore the current demo.</li>
+              </ul>
             </article>
           </div>
 

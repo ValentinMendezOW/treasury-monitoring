@@ -470,12 +470,39 @@ class TreasurySentinelService:
             return f"{numeric:+.2f}"
         return f"{numeric:.2f}"
 
+    def _show_institution_branding(self) -> bool:
+        return bool(self.config.presentation().get("show_institution_branding", True))
+
+    def _presentation_text(self, value: str) -> str:
+        if self._show_institution_branding():
+            return value
+        output = value
+        replacements = self.config.presentation().get("text_replacements", {})
+        if isinstance(replacements, dict):
+            for source, target in replacements.items():
+                output = output.replace(str(source), str(target))
+        return output
+
+    def _display_signal_id(self, signal_id: str) -> str:
+        if self._show_institution_branding():
+            return signal_id
+        aliases = self.config.presentation().get("signal_aliases", {})
+        if isinstance(aliases, dict):
+            return str(aliases.get(signal_id, signal_id))
+        return signal_id
+
+    def _institution_reference(self) -> str:
+        presentation = self.config.presentation()
+        if self._show_institution_branding():
+            return str(presentation.get("institution_name") or "CIBC")
+        return str(presentation.get("generic_institution_reference") or "the monitored institution")
+
     def _signal_context_line(self, snapshot: SignalSnapshot) -> str:
         config = self._find_signal_config(snapshot.signal_id)
         unit = str(config.get("unit", "")) if config else ""
         label = str(config.get("name", snapshot.signal_id)) if config else snapshot.signal_id
         return (
-            f"{snapshot.signal_id} | {label} | {snapshot.level.upper()} | "
+            f"{self._display_signal_id(snapshot.signal_id)} | {self._presentation_text(label)} | {snapshot.level.upper()} | "
             f"current {self._format_signal_value(snapshot.value, unit)} | "
             f"delta {self._format_signal_value(snapshot.change, unit)} | "
             f"source {snapshot.source}"
@@ -528,6 +555,8 @@ class TreasurySentinelService:
             return []
 
         identity = self.config.identity()
+        presentation = self.config.presentation()
+        institution_ref = self._institution_reference()
         escalation = self.escalation_status()
         counts = escalation.get("counts", {})
         snapshot_map = {row.signal_id: row for row in snapshots}
@@ -558,12 +587,15 @@ class TreasurySentinelService:
 
         institution_lines = [
             "Institution context:",
-            f"- {identity.get('business_context', 'Canadian universal bank with treasury, funding, and credit-spread sensitivity.')}",
+            f"- Presentation profile: {presentation.get('profile', 'cibc')}. Refer to the institution as {institution_ref}.",
+            f"- {self._presentation_text(identity.get('business_context', 'Canadian universal bank with treasury, funding, and credit-spread sensitivity.'))}",
             f"- Primary currency: {identity.get('primary_currency', 'CAD')}. Key FX pairs: {', '.join(identity.get('key_fx_pairs', [])) or 'USDCAD, EURCAD'}.",
             f"- Core regulators: {identity.get('regulators', {}).get('primary', 'OSFI')} and {', '.join(identity.get('regulators', {}).get('secondary', [])) or 'Bank of Canada, CDIC'}.",
         ]
+        if not self._show_institution_branding():
+            institution_lines.append("- Client-safe presentation is active: do not name the underlying institution or legal entity unless the user explicitly asks about that entity.")
         for note in identity.get("scenario_sensitivities", []) or []:
-            institution_lines.append(f"- {note}")
+            institution_lines.append(f"- {self._presentation_text(note)}")
 
         dashboard_lines = [
             "Current dashboard state:",
@@ -611,14 +643,14 @@ class TreasurySentinelService:
                 for target_id, relation in relations[:5]:
                     target_cfg = self._find_signal_config(target_id)
                     target_unit = str(target_cfg.get("unit", "")) if target_cfg else ""
-                    target_name = str(target_cfg.get("name", target_id)) if target_cfg else target_id
+                    target_name = self._presentation_text(str(target_cfg.get("name", target_id))) if target_cfg else self._display_signal_id(target_id)
                     beta = relation["beta"]
                     corr = relation["corr"]
                     implied_to_135 = (135.0 - oil_now) * beta
                     sample_count = int(relation["samples"])
                     unit_label = target_unit or "units"
                     backtest_lines.append(
-                        f"- {target_id} ({target_name}): +$1/bbl in Brent has recently coincided with {beta:+.3f} {unit_label} "
+                        f"- {self._display_signal_id(target_id)} ({target_name}): +$1/bbl in Brent has recently coincided with {beta:+.3f} {unit_label} "
                         f"average cycle change over ~{sample_count} aligned observations; corr {corr:+.2f}; "
                         f"linear move from current Brent to $135 implies roughly {implied_to_135:+.2f} {unit_label} versus current level."
                     )
@@ -1032,7 +1064,7 @@ class TreasurySentinelService:
             reverse=True,
         )[:4]
         key_drivers = (
-            [f"{row.signal_id}: {row.level.upper()} (delta {row.change:+.2f})" for row in stressed]
+            [f"{self._display_signal_id(row.signal_id)}: {row.level.upper()} (delta {row.change:+.2f})" for row in stressed]
             if stressed
             else ["Current cycle is predominantly green; no major stressed hotspots detected."]
         )

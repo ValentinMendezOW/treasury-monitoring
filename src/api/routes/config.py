@@ -34,6 +34,11 @@ def get_identity_config(service: TreasurySentinelService = Depends(get_service))
     return service.config.identity()
 
 
+@router.get("/presentation")
+def get_presentation_config(service: TreasurySentinelService = Depends(get_service)) -> dict[str, object]:
+    return service.config.presentation()
+
+
 @router.post("/signals/{signal_id}/thresholds")
 def update_signal_thresholds(
     signal_id: str,

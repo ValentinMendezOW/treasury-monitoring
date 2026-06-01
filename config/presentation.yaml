@@ -1,0 +1,22 @@
+presentation:
+  profile: "cibc"
+  institution_name: "CIBC"
+  generic_institution_name: "Monitored Institution"
+  generic_institution_reference: "the monitored institution"
+  signal_aliases:
+    CIBC_STOCK_DAILY: "REFERENCE_STOCK_DAILY"
+    CIBC_STOCK_WEEKLY: "REFERENCE_STOCK_WEEKLY"
+    CIBC_CDS_5Y: "ANCHOR_CDS_5Y"
+    CIBC_SECONDARY_SPREAD_3Y: "REFERENCE_SECONDARY_SPREAD_3Y"
+    CIBC_SECONDARY_SPREAD_5Y: "REFERENCE_SECONDARY_SPREAD_5Y"
+    FACTIVA_SENTIMENT_CIBC: "ENTITY_SENTIMENT"
+  text_replacements:
+    "Canadian Imperial Bank of Commerce": "Monitored Institution"
+    "CIBC_STOCK_DAILY": "REFERENCE_STOCK_DAILY"
+    "CIBC_STOCK_WEEKLY": "REFERENCE_STOCK_WEEKLY"
+    "CIBC_CDS_5Y": "ANCHOR_CDS_5Y"
+    "CIBC_SECONDARY_SPREAD_3Y": "REFERENCE_SECONDARY_SPREAD_3Y"
+    "CIBC_SECONDARY_SPREAD_5Y": "REFERENCE_SECONDARY_SPREAD_5Y"
+    "FACTIVA_SENTIMENT_CIBC": "ENTITY_SENTIMENT"
+    "CIBC's": "the monitored institution's"
+    "CIBC": "Monitored Institution"
