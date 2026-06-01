@@ -4,6 +4,10 @@
   "outputDirectory": "src/dashboard/dist",
   "rewrites": [
     {
+      "source": "/api/(.*)",
+      "destination": "https://treasury-monitoring-api.onrender.com/$1"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
